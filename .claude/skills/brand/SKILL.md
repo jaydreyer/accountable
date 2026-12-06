@@ -1,3 +1,8 @@
+---
+name: brand
+description: Accountable's brand guidelines - fonts, colors, light and dark surfaces, things to avoid, and tone of voice. Use for any UI work - building or restyling pages, components, mockups, charts, emails or copy - and when checking a screen against the brand.
+---
+
 # Brand
 
 ## Fonts
