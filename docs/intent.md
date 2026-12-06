@@ -16,12 +16,12 @@ Accountable is a business management system: a sales CRM that will grow into a f
 - **Organizations**: the companies we do business with. Open one to see its contacts and deals.
 - **Contacts**: the people we deal with, including leads and customers, with a filter by status. Open one to see their organization and a timeline of everything that has happened with them.
 - **Deals**: the potential sales, with each one's stage, value and close date. Open one to see its details and its timeline. A deal still open after its expected close date stands out, in the table and on its pipeline card.
-- **Pipeline**: the deals as cards on a board, one column per stage. Drag a card to another column to change the deal's stage, or within a column to change its place; a card can be dropped anywhere in a column, and it stays where it was dropped. A new deal can be added straight into a column, at that stage. The board shows the total value and expected revenue of the deals still open, each column shows its own, and the figures change as soon as a card moves.
+- **Pipeline**: the deals as cards on a board, one column per stage. Drag a card to another column to change the deal's stage, or within a column to change its place; a card can be dropped anywhere in an open column, and it stays where it was dropped. Won and Lost always list their deals by close date, newest first. A new deal can be added straight into a column, at that stage. The board shows the total value and expected revenue of the deals still open, each column shows its own, and the figures change as soon as a card moves.
 
 Every table has a search box, columns you can sort by clicking their headings, a way to add a new record, and edit and delete on each row. That's how we add a new deal, a new lead or a new customer. Deleting asks first, and says what will happen to the records linked to the one being deleted, with how many of each:
 
 - Deleting an **organization** deletes its contacts, its deals and all their activities.
-- Deleting a **contact** deletes its activities. It's refused while the contact is the main contact of any deal, and the message names those deals so they can be changed first.
+- Deleting a **contact** deletes the activities linked only to it; activities that are also on a deal stay on the deal. It's refused while the contact is the main contact of any deal, and the message names those deals so they can be changed first.
 - Deleting a **deal** deletes its activities, including its stage-change entries.
 
 From any contact or deal you can log an activity (a note, call or email) and give it a follow-up date. A follow-up shows on the dashboard as a task until it's marked done. Activities can be edited and deleted too. An activity logged on a deal is linked to the deal and to its main contact, so it shows in both timelines.
@@ -34,7 +34,7 @@ When a deal moves to another stage, including Won or Lost, an entry such as "Mov
 - **Contact**: a person we deal with. Name, email, phone, job title, the organization they belong to (required), and a status (lead, qualified or customer). A lead is a contact with the lead status, so there's no separate list of leads.
 - **Deal**: a potential sale. Name, the organization and the main contact it is with (both required, and the main contact must belong to that organization), its stage (New, Qualified, Proposal, Negotiation, Won or Lost), its value in US dollars, its probability of close, and its expected or actual close date.
   - Each stage has a usual probability of close: New 10%, Qualified 25%, Proposal 50%, Negotiation 75%, Won 100%, Lost 0%. A deal takes its new stage's probability when it moves; a probability set by hand is kept until the stage changes.
-  - When a deal moves to Won or Lost, its close date becomes today, the actual close date. It can still be edited afterwards. Revenue won month by month goes by this date.
+  - When a deal moves to Won or Lost, its close date becomes today, the actual close date. It can still be edited afterwards. Revenue won month by month goes by this date. A deal moved from Won or Lost back to an open stage gets a close date 30 days ahead, which can be edited.
 - **Activity**: something that happened, or needs to happen, with a contact or deal. Type (note, call or email), the contact or deal it relates to, a description and when it happened, and optionally a follow-up date and whether it's done.
 
 ### Sample data

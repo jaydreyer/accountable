@@ -4,18 +4,22 @@ This spec turns [`intent.md`](intent.md) into requirements and a design. Read it
 
 ## Concerns
 
-Settle these before or during the build. Each one has a proposed answer, which the rest of the spec assumes.
+These were settled before the build. Each answer below is decided, and the rest of the spec follows it.
 
 1. **A deal's main contact must belong to the deal's organization.** *Decided:* yes (see S7). The deal form only offers contacts from the chosen organization, and the API rejects a mismatch with `422`. If a contact moves to another organization, any deal that names them as main contact is flagged on the deal's page until it's fixed. The move itself isn't blocked.
-2. **`npm start` and the tech stack doc don't match.** `TECH_STACK.md` lists `npm run dev`, but the intent now makes `npm start` the one command. *Proposed:* keep both. `npm start` checks for Node.js and uv, installs dependencies if needed, starts the app and opens the browser. `npm run dev` is for developers. Add `npm start` to `TECH_STACK.md`.
-3. **Working offline vs Google Fonts.** The brand fonts come from Google Fonts, but the app must work with no internet connection. *Proposed:* bundle the fonts with `@fontsource` packages, which are installed with npm and served locally.
-4. **End-to-end tests need Google Chrome installed.** Playwright Test is set up to use the installed Chrome, so `npm test` fails on a computer without it. *Proposed:* document Chrome as a prerequisite for running the tests only, not for using the app.
-5. **The team's REST standards vs tables that sort and search in the browser.** The standards call for cursor pagination on every collection, with a maximum of 100 per page. Tables sort and search in the browser, so they need every record. *Proposed:* the API follows the standards. The frontend fetches all pages before it shows a table. With about 40 contacts and 35 deals this is one request each. It's worth revisiting when the data grows.
+2. **`npm start` and the tech stack doc don't match.** `TECH_STACK.md` lists `npm run dev`, but the intent now makes `npm start` the one command. *Decided:* keep both. `npm start` checks for Node.js and uv, installs dependencies if needed, starts the app and opens the browser. `npm run dev` is for developers. Add `npm start` to `TECH_STACK.md`.
+3. **Working offline vs Google Fonts.** The brand fonts come from Google Fonts, but the app must work with no internet connection. *Decided:* bundle the fonts with `@fontsource` packages, which are installed with npm and served locally.
+4. **End-to-end tests need Google Chrome installed.** Playwright Test is set up to use the installed Chrome, so `npm test` fails on a computer without it. *Decided:* document Chrome as a prerequisite for running the tests only, not for using the app.
+5. **The team's REST standards vs tables that sort and search in the browser.** The standards call for cursor pagination on every collection, with a maximum of 100 per page. Tables sort and search in the browser, so they need every record. *Decided:* the API follows the standards. The frontend fetches all pages before it shows a table. With about 40 contacts and 35 deals this is one request each. It's worth revisiting when the data grows.
 6. **Won and Lost columns keep growing.** Over time, the Won and Lost columns would hold far more deals than the open columns. *Decided (mockup D):* Won and Lost each keep their own column, shown as a compact list of the 10 most recently closed deals, newest first. A "+ N earlier" link at the bottom opens the Deals table filtered to that stage.
-7. **Requiring every link makes deletes heavy.** Deleting one organization can delete many contacts, deals and activities, with no undo. *Proposed:* the confirmation dialog states the counts and the delete button names the action, for example "Delete organization, 4 contacts and 3 deals". No undo in the MVP.
-8. **Sea Green and Marigold text on white is hard to read.** Both are too bright for small text. *Proposed:* define darker text versions (see [Colors](#colors)). The colored chips and bars keep the brand colors, with Midnight text on them.
-9. **What counts as "today".** Lateness, overdue follow-ups and the month-by-month charts all depend on the date. *Proposed:* "today" and months are taken from the computer's local time zone. Timestamps are stored in UTC. The frontend works out what's late or overdue, so it always matches the computer's own date.
-10. **The funnel needs past stages for every deal.** A lost deal's furthest stage before Lost can only come from its stage-change entries. *Proposed:* the sample data creates a full stage history for every deal, so the funnel works on the first run. A deal with no history counts only at its current stage.
+7. **Requiring every link makes deletes heavy.** Deleting one organization can delete many contacts, deals and activities, with no undo. *Decided:* the confirmation dialog states the counts and the delete button names the action, for example "Delete organization, 4 contacts and 3 deals". No undo in the MVP.
+8. **Sea Green and Marigold text on white is hard to read.** Both are too bright for small text. *Decided:* define darker text versions (see [Colors](#colors)). The colored chips and bars keep the brand colors, with Midnight text on them.
+9. **What counts as "today".** Lateness, overdue follow-ups and the month-by-month charts all depend on the date. *Decided:* "today" and months are taken from the computer's local time zone. Timestamps are stored in UTC. The frontend works out what's late or overdue, so it always matches the computer's own date.
+10. **The funnel needs past stages for every deal.** A lost deal's furthest stage before Lost can only come from its stage-change entries. *Decided:* the sample data creates a full stage history for every deal, so the funnel works on the first run. A deal with no history counts only at its current stage.
+11. **Deleting a contact could delete a deal's history.** The intent says stage-change entries go only when their deal is deleted, but deleting a contact deleted every activity linked to them, including entries on deals they used to be the main contact of. *Decided:* deleting a contact deletes the activities linked only to that contact. Activities also linked to a deal stay on the deal, with the contact link cleared (D2).
+12. **Won and Lost are sorted by date, but cards could be reordered by dragging.** *Decided:* dropping a card on Won or Lost changes its stage only. Those lists are always ordered by close date, newest first. Reordering within a column applies to the open columns only (P2).
+13. **A deal's history when its main contact changes.** *Decided:* past activities stay linked to the contact they were logged against. New activities, including stage changes, link to the new main contact (S8).
+14. **Reopening a won or lost deal.** Its close date is the day it closed, so it would show as late at once. *Decided:* a deal moved from Won or Lost back to an open stage gets a close date 30 days from today, which can be edited. A toast says so (S4).
 
 ## Requirements
 
@@ -83,10 +87,11 @@ Each requirement has an ID so tests and status notes can refer to it.
   New, Qualified, Proposal and Negotiation are the open stages.
 - **S2** A new deal takes its stage's probability. The probability can be changed by hand, and it's kept until the stage changes. When the stage changes, the deal takes the new stage's probability.
 - **S3** When the stage changes, a stage-change activity "Moved from {old} to {new}" is added to the deal's timeline, linked to the deal and its main contact.
-- **S4** When a deal moves to Won or Lost, its close date becomes today.
+- **S4** When a deal moves to Won or Lost, its close date becomes today. When a deal moves from Won or Lost back to an open stage, its close date becomes 30 days from today, and a toast says so. Moving between Won and Lost sets the close date to today again.
 - **S5** A deal is late if it's in an open stage and its close date is before today.
 - **S6** A deal's expected revenue is its value times its probability.
 - **S7** A deal's main contact must belong to the deal's organization. The deal form only offers that organization's contacts and clears the main contact when the organization changes. If a contact later moves to another organization, their deals show a Raspberry "Main contact is no longer at this organization" notice on the deal page until it's fixed.
+- **S8** When a deal's main contact changes, its past activities stay linked to the contact they were logged against, so they stay on that contact's timeline. Activities logged after the change, including stage changes, link to the new main contact. The deal's own timeline shows all of them.
 
 ### Pipeline
 
@@ -99,10 +104,10 @@ Each requirement has an ID so tests and status notes can refer to it.
   - a "Late" tag beside the value if the deal is late.
 
   Won and Lost are narrower columns. Each shows its deals as a compact list in one white panel: name, organization, value and close date, newest first. Only the 10 most recent show, with a "+ N earlier" link to the Deals table filtered to that stage. Clicking a card or a row opens the deal.
-- **P2** Dragging a card to another column changes the deal's stage, following S2–S4. Dragging within a column changes its place. A card can be dropped anywhere in a column, including the top, the bottom and an empty column. The new order is saved and is the same after a refresh.
+- **P2** Dragging a card to another column changes the deal's stage, following S2–S4. Dragging within an open column changes its place. A card can be dropped anywhere in an open column, including the top, the bottom and an empty column. The new order is saved and is the same after a refresh. Dropping on Won or Lost changes the stage only: those lists are always ordered by close date, newest first, so there is no drop position to show there, and the whole column highlights instead. A card dragged out of Won or Lost into an open column lands where it's dropped.
 - **P3** Above the board is a strip of arrow-shaped segments, one per open stage in the same order as the columns, each in its stage color. Each segment shows the stage name, its number of deals, their total value and their expected revenue. Column headers show the stage name, a color dot (a stage chip for Won and Lost), the number of deals and the "+" button.
 - **P4** The strip's last segment, in Midnight, shows the number, total value and expected revenue of all open deals.
-- **P5** The figures and the card update the moment a card is dropped, before the save finishes. If the save fails, the card goes back to where it was and a toast says why.
+- **P5** The figures and the card update the moment a card is dropped, before the save finishes. If the save fails, the card goes back to where it was and a toast says why. Saves for moves are sent one at a time, in the order they were made. If one fails, the board reloads from the server, so a later move never rolls back to a stale board.
 - **P6** Each column has a "+" button that opens the deal form with the stage already set. The new deal goes at the top of that column.
 - **P7** Cards can also be moved with the keyboard, as the drag-and-drop library supports.
 
@@ -124,14 +129,19 @@ Each requirement has an ID so tests and status notes can refer to it.
 ### Deleting
 
 - **D1** **Deleting an organization** deletes its contacts, its deals and all their activities. The confirmation shows the count of each.
-- **D2** **Deleting a contact** deletes its activities. It's refused while the contact is the main contact of any deal, and the message lists those deals with links. An activity linked to the contact and to a deal is deleted with the contact.
+- **D2** **Deleting a contact** deletes the activities linked only to that contact. It's refused while the contact is the main contact of any deal, and the message lists those deals with links. An activity linked to the contact and to a deal stays on the deal, with its contact link cleared, so stage-change entries go only when their deal is deleted. The confirmation shows how many activities are deleted and how many stay on deals.
 - **D3** **Deleting a deal** deletes its activities, including its stage-change entries.
 
 ### Running
 
 - **X1** `npm start` checks that Node.js 24+ and uv are installed. If either is missing, it says which one, with the install link, and stops. Otherwise it installs dependencies if needed, builds and starts the app, and opens `http://localhost:8000` in the browser.
+  - If Accountable is already running on `:8000`, it opens the browser there and exits instead of starting a second copy.
+  - If something else is using port 8000, it says so in plain words and stops. `ACCOUNTABLE_PORT` sets another port.
+  - It rebuilds the frontend only when the source has changed since the last build.
+  - Ctrl+C stops the app cleanly.
 - **X2** `npm run dev` starts the backend and the frontend with live reload.
-- **X3** `npm run seed` resets the data to the sample data. It asks for confirmation unless it's given `--yes`.
+- **X3** `npm run seed` resets the data to the sample data. It asks for confirmation unless it's given `--yes`. Before it deletes anything it copies the database to `data/accountable.db.bak`, replacing the previous copy, and says where the copy is. If the app is running, the reset takes effect on the next page load.
+- **X5** The database records its schema version. If the app finds a database from an older or newer version it can't use, it stops with a plain message that says to run `npm run seed` (after making the backup above). There are no migrations in the MVP.
 - **X4** `npm test` runs the frontend unit tests, the backend unit tests and the end-to-end tests, using a database of their own. It fails if any test fails.
 
 ## Design
@@ -219,7 +229,14 @@ Each kind of record has its own SQLite table. IDs are strings with a prefix, suc
 | is_follow_up_done | boolean, default false | |
 | from_stage, to_stage | text | only for `stage_change` |
 
-**Card order.** `position` is a fractional rank. A card dropped between two others gets the midpoint of their positions. One dropped at the top gets the first card's position minus 1, and one dropped at the bottom gets the last card's position plus 1. If two positions get closer than 1e-6, the server renumbers that column 1, 2, 3… in the same transaction.
+**Card order.** `position` is a fractional rank. A card dropped between two others gets the midpoint of their positions. One dropped at the top gets the first card's position minus 1, and one dropped at the bottom gets the last card's position plus 1. If two positions get closer than 1e-6, the server renumbers that column 1, 2, 3… in the same transaction. `position` orders the open columns only. Won and Lost are ordered by `close_date`, newest first, then by `stage_changed_at`, newest first. A deal moved into Won or Lost keeps whatever position it had, and the API ignores a `position` sent with it.
+
+**app_meta**
+
+| Column | Type | Notes |
+|---|---|---|
+| key | text, primary key | `schema_version` |
+| value | text, required | an integer, starting at `1` (X5) |
 
 ### API
 
@@ -229,10 +246,14 @@ Each kind of record has its own SQLite table. IDs are strings with a prefix, suc
 - **Conventions:** snake_case everywhere and no verbs in paths. Responses carry an `X-Request-Id` header.
 - **Collections:** returned as `{ "data": [...], "pagination": { "next_cursor", "has_more" } }`, with `cursor` and `limit` query parameters (default 20, maximum 100).
 - **Money:** `{ "amount": 4820000, "currency": "USD" }`, where the amount is in cents. Only `USD` is accepted.
-- **Rate-limit headers:** left out, because the app runs locally with one user.
+- **Rate-limit headers:** left out, because the app runs locally with one user. This is a known departure from the team's REST standards, to revisit when the app is hosted.
+- **Dates and times:** timestamps are ISO 8601 UTC (`2026-03-14T15:30:00Z`). `close_date` and `follow_up_date` are calendar dates (`2026-03-14`) with no time zone.
+- **Default order:** organizations by name, contacts by last name then first name, deals by stage order then position (Won and Lost by close date, newest first), activities by `occurred_at`, newest first. There are no sort parameters, because tables sort in the browser (concern 5).
+- **Side effects:** every rule that changes more than the fields sent (S2–S4, S8, A2, D1–D3) is written out in that operation's OpenAPI description, so nothing happens that the docs don't mention.
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/stages` | The stages in order, with each one's label, default probability and whether it's open (S1). The frontend reads these instead of keeping its own copy. |
 | GET | `/organizations` | List; `q` |
 | POST | `/organizations` | Create |
 | GET | `/organizations/{organization_id}` | One, with counts of contacts, deals and open value |
@@ -243,13 +264,13 @@ Each kind of record has its own SQLite table. IDs are strings with a prefix, suc
 | GET | `/deals` | List; `q`, `stage`, `organization_id`, `main_contact_id`, `is_open` |
 | POST | `/deals` | Create; probability defaults from the stage; position is the top of the column |
 | GET | `/deals/{deal_id}` | One |
-| PATCH | `/deals/{deal_id}` | Update. A change to `stage` applies S2–S4 and writes a stage-change activity. `position` moves the card. |
+| PATCH | `/deals/{deal_id}` | Update. A change to `stage` applies S2–S4 and writes a stage-change activity linked to the current main contact. `position` moves the card within an open stage and is ignored for Won and Lost. A change to `main_contact_id` follows S8. |
 | DELETE | `/deals/{deal_id}` | Delete with its activities (D3) |
 | GET | `/activities` | List, newest first; `contact_id`, `deal_id`, `has_open_follow_up`, `follow_up_before` |
 | POST | `/activities` | Create a note, call or email. If `deal_id` is set and `contact_id` isn't, `contact_id` is filled in from the deal. |
 | PATCH, DELETE | `/activities/{activity_id}` | Return `409 activity_read_only` for a stage change |
-| GET | `/deletion_previews/{record_type}/{record_id}` | Counts of what a delete would remove, or why it would be refused |
-| GET | `/dashboard_metrics` | Everything the dashboard needs in one object (DB1 to DB6). `today` and `time_zone` are query parameters, so months follow the computer's local time. |
+| GET | `/deletion_previews/{record_type}/{record_id}` | Counts of what a delete would remove, or why it would be refused. `record_type` is `organization`, `contact` or `deal`. For a contact it also counts the activities that stay on deals (D2). |
+| GET | `/dashboard_metrics` | Everything the dashboard needs in one object (DB1 to DB6). `today`, the computer's local date, is a required query parameter. Every figure is worked out from calendar dates (`close_date`, `follow_up_date`) and `today`, so the backend needs no time zone. |
 
 **Errors** use the team's error model: `{ "error": { "code", "message", "details": [{ "field", "issue" }], "request_id" } }`.
 
@@ -261,7 +282,9 @@ Each kind of record has its own SQLite table. IDs are strings with a prefix, suc
 | `activity_read_only` | 409 | R5 |
 | `internal_error` | 500 | Anything unexpected |
 
-FastAPI's OpenAPI document, at `/api/v1/openapi.json` with docs at `/api/v1/docs`, must include examples of requests and responses for each endpoint, as the team's REST standards ask.
+FastAPI's OpenAPI document, at `/api/v1/openapi.json` with docs at `/api/v1/docs`, must include examples of requests and responses for each endpoint, as the team's REST standards ask. Each operation lists the error codes it can return.
+
+**Test-only route.** When the backend starts with `ACCOUNTABLE_TEST_MODE=1`, it adds `POST /api/v1/test_resets`, which reloads the sample data in place and returns `204`. It doesn't exist otherwise and is left out of the OpenAPI document. The end-to-end tests use it between tests. It refuses to run if the database is the default `data/accountable.db`.
 
 ### Screens and look
 
@@ -346,6 +369,8 @@ The data comes from a script in `backend/seed.py`, using a fixed random seed so 
 
 ### Testing
 
+Every test name starts with the requirement IDs it proves, for example `[S4] moving to Won sets the close date to today`. `npm run trace` lists each requirement with its tests, so a requirement with no test is easy to see. The table in `docs/plan.md` says which requirements are checked by hand instead.
+
 - **Backend (pytest):**
   - S2–S4 stage rules and the stage-change activity
   - card ordering and renumbering
@@ -366,4 +391,6 @@ The data comes from a script in `backend/seed.py`, using a fixed random seed so 
   - log a follow-up, then mark it done from the dashboard
   - each delete path
   - the browser console checked for errors
+  - an accessibility scan (axe) of each screen, with no serious or critical issues
+  - the tests run one at a time against one server, and each starts from freshly reloaded sample data
 - **By hand before calling it done:** success criterion 8. Someone uses every section in a real browser and checks each screen by eye against this spec and the brand.
