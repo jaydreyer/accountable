@@ -1,0 +1,65 @@
+/* Brand tokens shared by all mockups. Fonts load from Google Fonts here;
+   the app itself bundles them with @fontsource (spec, concern 3). */
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:root {
+  --bg: #F0F4F5;
+  --panel: #FFFFFF;
+  --ink: #073B4C;
+  --ink-2: rgba(7, 59, 76, 0.68);
+  --ink-3: rgba(7, 59, 76, 0.45);
+  --divider: #E6ECEE;
+  --sea: #06D6A0;
+  --sea-ink: #03795A;
+  --mari: #FFC145;
+  --mari-ink: #8A5D00;
+  --coral: #F78C6B;
+  --coral-ink: #A8482A;
+  --cer: #118AB2;
+  --rasp: #EF476F;
+  --midnight: #073B4C;
+  --mist: #CDD8DB;
+  --shadow: 0 1px 2px rgba(7, 59, 76, 0.06), 0 4px 16px rgba(7, 59, 76, 0.06);
+  --shadow-lift: 0 12px 32px rgba(7, 59, 76, 0.22);
+  --radius: 12px;
+  --sans: "Instrument Sans", system-ui, sans-serif;
+  --serif: "Instrument Serif", Georgia, serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+a { color: var(--cer); text-decoration: none; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.tag-late {
+  display: inline-block; padding: 1px 7px; border-radius: 999px;
+  background: var(--rasp); color: #fff; font: 600 11px var(--sans);
+}
+.avatar {
+  display: inline-grid; place-items: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--bg); color: var(--ink);
+  font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
+}
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: 8px; border: 0;
+  font: 600 13px var(--sans); cursor: pointer;
+}
+.btn-primary { background: var(--sea); color: var(--ink); }
+.btn-plain { background: transparent; color: var(--ink-2); }
+svg text { font-family: var(--sans); }

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Mockup D · Mix · Dashboard</title>
+<link rel="stylesheet" href="shared/brand.css">
+<link rel="stylesheet" href="a-ledger.css">
+<link rel="stylesheet" href="d-mix.css">
+<script src="shared/mock.js"></script>
+<script src="shared/icons.js"></script>
+<script src="a-ledger.js"></script>
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" id="sidebar" data-active="dashboard"></nav>
+  <main class="main">
+    <header class="page-head">
+      <div><h1>Dashboard</h1></div>
+      <div class="head-actions">
+        <span class="today num" id="today"></span>
+        <button class="btn btn-primary" id="add-btn"></button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <p class="greet">Here's where sales stand today.</p>
+        <div class="figs" id="figs"></div>
+      </div>
+      <div>
+        <div class="chart-head"><h2>Revenue won</h2><span>By close date, last 12 months, in USD</span></div>
+        <div id="line"></div>
+      </div>
+    </section>
+
+    <section class="row row-3">
+      <div class="panel">
+        <div class="panel-head"><div><h2>Sales funnel</h2><p class="sub">Value of every deal that reached each stage</p></div></div>
+        <div class="funnel-wrap"><div id="funnel"></div><div class="funnel-legend" id="funnel-legend"></div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Deals won and lost</h2><p class="sub">Count by month</p></div>
+          <div class="legend"><span class="dot" style="background:var(--sea)"></span>Won <span class="dot" style="background:var(--mist)"></span>Lost</div>
+        </div>
+        <div id="bars"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div><h2>Open pipeline by stage</h2><p class="sub">Value, with expected revenue</p></div></div>
+        <div id="stagebar"></div>
+      </div>
+    </section>
+
+    <section class="row row-1-1">
+      <div class="panel">
+        <div class="panel-head"><div><h2>Follow-ups</h2><p class="sub">Overdue, then due in the next 7 days</p></div></div>
+        <ul class="followups" id="followups"></ul>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div><h2>Recent activity</h2><p class="sub">Latest 10 across all records</p></div></div>
+        <ul class="activity" id="activity"></ul>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+const M = MOCK, T = M.TODAY;
+renderSidebar();
+document.getElementById("today").textContent = M.fmtDate(T);
+document.getElementById("add-btn").innerHTML = ICON("plus", 16) + "Add deal";
+
+const change = Math.round(((M.TOTALS.wonThisMonth - M.TOTALS.wonLastMonth) / M.TOTALS.wonLastMonth) * 100);
+document.getElementById("figs").innerHTML = [
+  ["Open pipeline", M.fmtUSD(M.TOTALS.openValue, true), `${M.TOTALS.openCount} open deals`],
+  ["Expected revenue", M.fmtUSD(M.TOTALS.expected, true), "Value × probability of close"],
+  ["Revenue won this month", M.fmtUSD(M.TOTALS.wonThisMonth, true), `<span class="down">${change}%</span> vs November so far`],
+  ["Deals won this month", M.TOTALS.dealsWonThisMonth, `Win rate <b>${M.TOTALS.winRate90}%</b> over 90 days`],
+].map(([l, v, f]) => `<div class="fig"><div class="l">${l}</div><div class="v">${v}</div><div class="f">${f}</div></div>`).join("");
+
+document.getElementById("line").innerHTML = M.lineChart({
+  id: "lg", w: 760, h: 240, values: M.REVENUE_WON, labels: M.MONTHS, highlight: 10, tipLabel: "November 2026",
+  grid: "rgba(205,216,219,.14)", axis: "rgba(205,216,219,.6)", fillOpacity: 0.32, dotFill: "#073B4C",
+  tipBg: "#fff", tipFg: "#073B4C", tipFg2: "rgba(7,59,76,.65)", stroke: 3, label: "Revenue won by month",
+});
+document.getElementById("bars").innerHTML = M.barChart({ w: 380, h: 270, a: M.DEALS_WON, b: M.DEALS_LOST, labels: M.MONTHS });
+
+document.getElementById("funnel").innerHTML = M.funnelSVG({ w: 220, h: 270 });
+document.getElementById("funnel-legend").innerHTML = M.FUNNEL.map((f, i) =>
+  `<div><b>${f.label}</b><span>${f.count} deals${i ? " · " + Math.round(f.value / M.FUNNEL[i - 1].value * 100) + "%" : ""}</span></div>`).join("");
+
+const open = M.OPEN.map(k => ({ st: M.stage(k), ...M.stageTotals(k) }));
+const tot = open.reduce((t, x) => t + x.value, 0);
+document.getElementById("stagebar").innerHTML =
+  `<div class="stack">${open.map(o => `<div style="flex:${o.value};background:${o.st.bg}"></div>`).join("")}</div>
+   <table class="stage-table"><thead><tr><th>Stage</th><th>Deals</th><th>Value</th><th>Expected</th></tr></thead><tbody>
+   ${open.map(o => `<tr><td><span class="dot" style="background:${o.st.bg}"></span>${o.st.label}</td><td class="num">${o.count}</td><td class="num">${M.fmtUSD(o.value, true)}</td><td class="num">${M.fmtUSD(o.expected, true)}</td></tr>`).join("")}
+   <tr class="total"><td>Total</td><td class="num">${M.TOTALS.openCount}</td><td class="num">${M.fmtUSD(tot, true)}</td><td class="num">${M.fmtUSD(M.TOTALS.expected, true)}</td></tr></tbody></table>`;
+
+document.getElementById("followups").innerHTML = M.FOLLOW_UPS.map(f => `
+  <li class="${f.overdue ? "overdue" : ""}">
+    <span class="check" aria-label="Mark done"></span>
+    <div class="fu-main"><div class="fu-what">${f.what}</div><div class="fu-on"><a href="#">${f.on}</a></div></div>
+    <span class="avatar">${f.who}</span>
+    <span class="fu-due num">${f.overdue ? `<span class="tag-late">Overdue</span> ` : ""}${M.fmtShort(f.due)}</span>
+  </li>`).join("");
+
+document.getElementById("activity").innerHTML = M.ACTIVITY.map(a => `
+  <li><span class="act-icon act-${a.type}">${ICON(a.type, 15)}</span>
+    <div class="act-main"><div>${a.text}</div><a href="#">${a.on}</a></div>
+    <span class="act-when num">${a.when}</span></li>`).join("");
+</script>
+</body>
+</html>

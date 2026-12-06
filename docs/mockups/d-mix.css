@@ -1,0 +1,61 @@
+/* Mockup D · Mix: loaded after a-ledger.css. A's shell and dashboard, B's funnel,
+   C's pipeline board (scoped under .studio so it doesn't clash with A's classes). */
+
+/* B's tapered funnel */
+.funnel-wrap { display: grid; grid-template-columns: 1fr 104px; gap: 12px; align-items: center; }
+.funnel-legend { display: flex; flex-direction: column; justify-content: space-around; height: 270px; }
+.funnel-legend div { font-size: 12px; }
+.funnel-legend b { display: block; font-weight: 600; font-size: 12.5px; }
+.funnel-legend span { color: var(--ink-2); font-family: var(--mono); font-size: 11px; }
+
+/* C's pipeline */
+.studio .flow { display: flex; gap: 6px; }
+.studio .flow .seg { flex: 1; padding: 14px 18px 14px 26px; clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%, 14px 50%); }
+.studio .flow .seg:first-child { clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%); border-radius: 12px 0 0 12px; padding-left: 18px; }
+.studio .flow .seg .s { font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; }
+.studio .flow .seg .v { font: 600 18px var(--mono); margin-top: 4px; }
+.studio .flow .seg .e { font: 500 11.5px var(--mono); opacity: .8; }
+.studio .flow .total { flex: 1.1; background: var(--midnight); color: #fff; border-radius: 0 12px 12px 0; padding: 14px 18px 14px 26px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 14px 50%); }
+.studio .flow .total .s { font-size: 12px; color: var(--mist); }
+.studio .flow .total .v { font: 600 18px var(--mono); margin-top: 4px; }
+.studio .flow .total .e { font: 500 11.5px var(--mono); color: #7BEFCF; }
+
+.studio .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 172px 172px; gap: 14px; align-items: start; margin-top: 18px; }
+.studio .col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.studio .col-h { display: flex; justify-content: space-between; align-items: center; padding: 0 4px 4px; font-size: 13px; font-weight: 600; }
+.studio .col-h .l { display: flex; align-items: center; gap: 8px; }
+.studio .col-h .c { font: 500 12px var(--mono); color: var(--ink-2); }
+.studio .col-h .add { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #fff; box-shadow: var(--shadow); }
+.studio .card { background: #fff; border-radius: 14px; padding: 13px 14px; box-shadow: var(--shadow); display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; }
+.studio .card .n { font-weight: 600; font-size: 13.5px; grid-column: 1 / -1; }
+.studio .card .o { font-size: 12px; color: var(--ink-2); grid-column: 1 / -1; }
+.studio .card .v { font: 600 13px var(--mono); white-space: nowrap; margin-top: 6px; }
+.studio .card .p { font: 500 11px var(--mono); color: var(--ink-2); text-align: right; align-self: end; white-space: nowrap; }
+.studio .card .foot { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding-top: 8px; box-shadow: inset 0 1px 0 var(--divider); font-size: 11.5px; color: var(--ink-2); }
+.studio .card .foot .d { display: flex; gap: 6px; align-items: center; font-family: var(--mono); white-space: nowrap; }
+.studio .card.dragging { transform: rotate(1.5deg); box-shadow: var(--shadow-lift); }
+.studio .ghost { height: 92px; border-radius: 14px; outline: 2px dashed rgba(7, 59, 76, 0.18); outline-offset: -2px; }
+
+.studio .closed { background: #fff; border-radius: 14px; box-shadow: var(--shadow); padding: 6px 12px 12px; }
+.studio .closed .row { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 2px 8px; padding: 9px 2px; box-shadow: inset 0 -1px 0 var(--divider); }
+.studio .closed .row:last-of-type { box-shadow: none; }
+.studio .closed .row .n { font-weight: 600; font-size: 12.5px; grid-column: 1 / -1; }
+.studio .closed .row .v { font: 600 12px var(--mono); white-space: nowrap; margin-top: 2px; }
+.studio .closed .row .o { font-size: 11.5px; color: var(--ink-2); grid-column: 1 / -1; }
+.studio .closed .row .d { font: 500 11px var(--mono); color: var(--ink-2); text-align: right; margin-top: 3px; }
+.studio .closed .more { text-align: center; font-size: 12px; padding-top: 8px; }
+.studio .dot { margin: 0; }
+
+/* B's dark top panel */
+.hero { background: var(--midnight); color: var(--mist); border-radius: 16px; padding: 26px 28px 18px; display: grid; grid-template-columns: 330px 1fr; gap: 28px; }
+.hero .greet { font-family: var(--serif); font-style: italic; font-size: 26px; color: #fff; line-height: 1.2; margin: 0 0 22px; }
+.hero .figs { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 18px; }
+.hero .fig .l { font-size: 12px; color: rgba(205, 216, 219, 0.75); }
+.hero .fig .v { font: 600 24px var(--mono); color: #fff; letter-spacing: -0.02em; margin-top: 4px; white-space: nowrap; }
+.hero .fig .f { font-size: 11.5px; color: rgba(205, 216, 219, 0.75); margin-top: 2px; }
+.hero .fig .f b { color: #7BEFCF; font-family: var(--mono); }
+.hero .fig .f .down { color: #FFB49C; font-family: var(--mono); font-weight: 600; }
+.hero .chart-head { display: flex; justify-content: space-between; align-items: baseline; }
+.hero .chart-head h2 { color: #fff; font-size: 14px; margin: 0; font-weight: 600; }
+.hero .chart-head span { font-size: 12px; color: rgba(205, 216, 219, 0.75); }
+.row-3 { grid-template-columns: 1fr 1fr 1fr; }

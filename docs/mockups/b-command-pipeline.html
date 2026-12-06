@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Mockup B · Command · Pipeline</title>
+<link rel="stylesheet" href="shared/brand.css">
+<link rel="stylesheet" href="b-command.css">
+<script src="shared/mock.js"></script>
+<script src="shared/icons.js"></script>
+<script src="b-command.js"></script>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" id="rail"></nav>
+  <main class="main">
+    <div class="topline">
+      <div><h1>Pipeline</h1><div class="crumbs">Drag a card to change its stage or its place</div></div>
+      <div class="tl-right"><div class="search" id="search"></div><button class="btn btn-primary" id="add"></button></div>
+    </div>
+    <section class="band" id="band"></section>
+    <section class="board" id="board"></section>
+  </main>
+</div>
+<script>
+const M = MOCK;
+renderRail("pipeline");
+document.getElementById("search").innerHTML = ICON("search", 16) + " Search deals";
+document.getElementById("add").innerHTML = ICON("plus", 16) + "Add deal";
+
+const open = M.OPEN.map(k => ({ st: M.stage(k), ...M.stageTotals(k) }));
+document.getElementById("band").innerHTML = `
+  <div><div class="l">Open deals</div><div class="v">${M.TOTALS.openCount}</div></div>
+  <div><div class="l">Open value</div><div class="v">${M.fmtUSD(M.TOTALS.openValue)}</div></div>
+  <div><div class="l">Expected revenue</div><div class="v">${M.fmtUSD(M.TOTALS.expected)}</div></div>
+  <div><div class="stack">${open.map(o => `<div style="flex:${o.value};background:${o.st.bg}"></div>`).join("")}</div>
+    <div class="stack-legend">${open.map(o => `<span><i class="dot" style="background:${o.st.bg}"></i>${o.st.label} <b class="num" style="color:#fff">${M.fmtK(o.value)}</b></span>`).join("")}</div></div>`;
+
+const DRAG = "Route optimization"; // being dragged from Qualified to Proposal
+const card = (x, cls = "") => {
+  const st = M.stage(x.stage);
+  const closed = !x.isOpen;
+  return `<div class="card ${x.isLate ? "late" : ""} ${cls}">
+    <div class="top"><div><div class="name">${x.name}</div><div class="org">${x.org}</div></div><span class="avatar">${x.c}</span></div>
+    ${closed ? "" : `<div class="meter"><div style="width:${x.prob}%;background:${st.bg}"></div></div>`}
+    <div class="row"><span class="v">${M.fmtUSD(x.value)}</span>${closed ? "" : `<span class="d">${x.prob}%</span>`}</div>
+    ${closed ? "" : `<div class="row"><span class="d">Expected ${M.fmtK(x.expected)}</span></div>`}
+    <div class="row"><span class="d">${closed ? "Closed " : "Close "}${M.fmtDate(x.close)}</span>${x.isLate ? '<span class="tag-late">Late</span>' : ""}</div>
+  </div>`;
+};
+
+document.getElementById("board").innerHTML = M.STAGES.map(st => {
+  const closed = !M.OPEN.includes(st.key);
+  const deals = M.byStage(st.key);
+  const t = M.stageTotals(st.key);
+  let parts = deals.map(x => x.name === DRAG ? "" : card(x));
+  if (st.key === "proposal") {
+    const d = M.DEALS.find(x => x.name === DRAG);
+    parts.splice(2, 0, card({ ...d, stage: "qualified" }, "dragging"));
+  }
+  const head = closed
+    ? `<div class="n" style="flex-direction:column;gap:2px"><span>${t.count + M.MORE_CLOSED[st.key]} deals</span><span class="e">Newest first</span></div>`
+    : `<div class="n" style="flex-direction:column;gap:2px"><span>${t.count} deals · ${M.fmtK(t.value)}</span><span class="e">Expected ${M.fmtK(t.expected)}</span></div>`;
+  return `<div class="col ${closed ? "closed" : ""}">
+    <div class="col-head" style="background:${st.bg};color:${st.fg}">
+      <div class="t"><span>${st.label} <span class="num" style="font-weight:500;opacity:.8;font-size:12px">${st.prob}%</span></span><span class="add">${ICON("plus", 14)}</span></div>
+      ${head}
+    </div>
+    ${parts.join("")}
+    ${closed ? `<div class="more">+ ${M.MORE_CLOSED[st.key]} earlier</div>` : ""}
+  </div>`;
+}).join("");
+</script>
+</body>
+</html>

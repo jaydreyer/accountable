@@ -11,7 +11,7 @@ Settle these before or during the build. Each one has a proposed answer, which t
 3. **Working offline vs Google Fonts.** The brand fonts come from Google Fonts, but the app must work with no internet connection. *Proposed:* bundle the fonts with `@fontsource` packages, which are installed with npm and served locally.
 4. **End-to-end tests need Google Chrome installed.** Playwright Test is set up to use the installed Chrome, so `npm test` fails on a computer without it. *Proposed:* document Chrome as a prerequisite for running the tests only, not for using the app.
 5. **The team's REST standards vs tables that sort and search in the browser.** The standards call for cursor pagination on every collection, with a maximum of 100 per page. Tables sort and search in the browser, so they need every record. *Proposed:* the API follows the standards. The frontend fetches all pages before it shows a table. With about 40 contacts and 35 deals this is one request each. It's worth revisiting when the data grows.
-6. **Won and Lost columns keep growing.** Over time, the Won and Lost columns on the pipeline will hold far more cards than the open columns. *Proposed:* both columns show every deal, ordered by most recently closed, and scroll inside the column. They're narrower than the open columns. Hiding older closed deals is a later decision.
+6. **Won and Lost columns keep growing.** Over time, the Won and Lost columns would hold far more deals than the open columns. *Decided (mockup D):* Won and Lost each keep their own column, shown as a compact list of the 10 most recently closed deals, newest first. A "+ N earlier" link at the bottom opens the Deals table filtered to that stage.
 7. **Requiring every link makes deletes heavy.** Deleting one organization can delete many contacts, deals and activities, with no undo. *Proposed:* the confirmation dialog states the counts and the delete button names the action, for example "Delete organization, 4 contacts and 3 deals". No undo in the MVP.
 8. **Sea Green and Marigold text on white is hard to read.** Both are too bright for small text. *Proposed:* define darker text versions (see [Colors](#colors)). The colored chips and bars keep the brand colors, with Midnight text on them.
 9. **What counts as "today".** Lateness, overdue follow-ups and the month-by-month charts all depend on the date. *Proposed:* "today" and months are taken from the computer's local time zone. Timestamps are stored in UTC. The frontend works out what's late or overdue, so it always matches the computer's own date.
@@ -90,33 +90,33 @@ Each requirement has an ID so tests and status notes can refer to it.
 
 ### Pipeline
 
-- **P1** One column per stage, in stage order. Each card shows:
+- **P1** One column per stage, in stage order. Cards in the open columns show:
   - the deal name
   - the organization
-  - the value
+  - the value and the probability of close
   - the close date
-  - the main contact's initials
-  - a "Late" tag if the deal is late.
+  - the main contact's initials, on a dot in the stage's color
+  - a "Late" tag beside the value if the deal is late.
 
-  Clicking a card opens the deal.
+  Won and Lost are narrower columns. Each shows its deals as a compact list in one white panel: name, organization, value and close date, newest first. Only the 10 most recent show, with a "+ N earlier" link to the Deals table filtered to that stage. Clicking a card or a row opens the deal.
 - **P2** Dragging a card to another column changes the deal's stage, following S2–S4. Dragging within a column changes its place. A card can be dropped anywhere in a column, including the top, the bottom and an empty column. The new order is saved and is the same after a refresh.
-- **P3** Each column header shows the stage name, the number of deals, their total value and their expected revenue.
-- **P4** A summary above the board shows the total value and the expected revenue of all open deals.
+- **P3** Above the board is a strip of arrow-shaped segments, one per open stage in the same order as the columns, each in its stage color. Each segment shows the stage name, its number of deals, their total value and their expected revenue. Column headers show the stage name, a color dot (a stage chip for Won and Lost), the number of deals and the "+" button.
+- **P4** The strip's last segment, in Midnight, shows the number, total value and expected revenue of all open deals.
 - **P5** The figures and the card update the moment a card is dropped, before the save finishes. If the save fails, the card goes back to where it was and a toast says why.
 - **P6** Each column has a "+" button that opens the deal form with the stage already set. The new deal goes at the top of that column.
 - **P7** Cards can also be moved with the keyboard, as the drag-and-drop library supports.
 
 ### Dashboard
 
-- **DB1** **Figures:** four tiles across the top.
+- **DB1** **Figures:** four figures in the dark top panel (see Layout).
   - **Open pipeline:** the value and count of open deals.
   - **Expected revenue:** the sum of the open deals' expected revenue.
   - **Revenue won this month:** with the change from last month.
   - **Deals won this month:** with the win rate over the last 90 days, which is won ÷ (won + lost) by close date.
 - **DB2** **Line chart, "Revenue won":** revenue won per month for the last 12 months, by close date.
 - **DB3** **Bar chart, "Deals won and lost":** the count of deals won and lost per month for the last 12 months, as two bars side by side.
-- **DB4** **Funnel, "Sales funnel":** for each stage from New to Won, the total value of every deal that ever reached it. That means deals now at that stage or a later one, plus lost deals that got that far before being lost (from their stage history). Each step shows its value, its deal count, and the percentage carried on from the step before.
-- **DB5** **Pipeline by stage:** one horizontal bar of open value split by stage, with the expected revenue for each stage.
+- **DB4** **Funnel, "Sales funnel":** a tapered funnel, one band per stage from New to Won in the stage colors, each showing the total value of every deal that ever reached that stage. That means deals now at that stage or a later one, plus lost deals that got that far before being lost (from their stage history). A legend beside the funnel gives each stage's deal count and the percentage of value carried on from the stage before.
+- **DB5** **Pipeline by stage:** one horizontal bar of open value split by stage, and a table of each open stage's deals, value and expected revenue, with a total row.
 - **DB6** **Recent activity:** the 10 latest activities of any kind, stage changes included, each linked to its contact or deal.
 - **DB7** **Follow-ups:** open follow-ups that are overdue (in Raspberry, oldest first), then those due in the next 7 days (soonest first). Each one has a checkbox to mark it done, which removes it from the list.
 - **DB8** Every figure is worked out from the data each time the dashboard loads. It reflects any change made elsewhere without a restart.
@@ -265,13 +265,13 @@ FastAPI's OpenAPI document, at `/api/v1/openapi.json` with docs at `/api/v1/docs
 
 ### Screens and look
 
-These follow the `brand` skill, light mode only, designed for screens 1280px wide and up.
+These follow the `brand` skill, light mode only, designed for screens 1280px wide and up. Mockup D, in `docs/mockups/d-mix-dashboard.html` and `d-mix-pipeline.html` with screenshots beside them, is the reference design. Mockups A, B and C are the earlier options it was mixed from.
 
 #### Fonts
 
 - **Instrument Sans** for all UI text.
 - **JetBrains Mono** for money, counts, percentages, dates in tables, and IDs. Use tabular figures so columns line up.
-- **Instrument Serif** once only, for a short greeting line on the dashboard ("Here's where sales stand today."). Nowhere else.
+- **Instrument Serif** once only, for a short greeting line in the dashboard's top panel ("Here's where sales stand today."). Nowhere else.
 
 All three are bundled with the app, so they work offline.
 
@@ -280,7 +280,8 @@ All three are bundled with the app, so they work offline.
 | Use | Color | Text on it |
 |---|---|---|
 | Page background | `#F0F4F5` | |
-| Panels and cards | White, 12px corners, no outline, a soft shadow | |
+| Panels and cards | White, 12px corners (14px for pipeline cards), no outline, a soft shadow | |
+| Dashboard top panel | Midnight, 16px corners | Sea Mist labels, white figures, lightened Sea Green and Coral for small accents |
 | Ink | Midnight `#073B4C` | |
 | Secondary text | Midnight at 65% | |
 | Primary buttons | Sea Green `#06D6A0` | Midnight |
@@ -296,7 +297,7 @@ All three are bundled with the app, so they work offline.
 
 - **Small text in green or yellow:** use darker versions on white, Sea Green ink `#03795A` and Marigold ink `#8A5D00`. Check them with a contrast tool, aiming for 4.5:1 or better.
 - **Charts:** use the same order of colors.
-- **Gradients:** one soft fade under the revenue line and nowhere else.
+- **Gradients:** one soft fade under the revenue line in the top panel, and nowhere else.
 - **Borders:** no single-edge borders on panels, and no rule along the top of the page. The current item in the sidebar is shown as a filled Sea Green pill.
 
 #### Layout
@@ -304,9 +305,9 @@ All three are bundled with the app, so they work offline.
 - **Sidebar:** fixed, 240px wide, Midnight background with Sea Mist text. It has the Accountable wordmark at the top and the five sections with icons.
 - **Header bar:** the page title, and the primary action on the right, for example "Add deal". No line beneath it.
 - **Dashboard:**
-  - the greeting line, then the four figure tiles
-  - a row with the revenue line chart (two-thirds wide) and the funnel (one-third)
-  - a row with the deals won and lost bars and the pipeline-by-stage bar
+  - the header bar, with today's date beside "Add deal"
+  - a dark Midnight top panel, the only dark panel in the app: on the left the greeting line and the four figures in a two-by-two grid, on the right the revenue line chart in Sea Green on Midnight
+  - a row of three white panels: the tapered funnel, the deals won and lost bars, and open pipeline by stage
   - a row with Follow-ups and Recent activity side by side
   - charts have tooltips with exact amounts
 - **Tables:** a white panel with search and filters at the top. Rows are 48px tall, with faint dividers between rows only. Row actions show on hover and are always reachable by keyboard.
@@ -315,10 +316,12 @@ All three are bundled with the app, so they work offline.
   - below it, two columns: linked records on the left and the timeline on the right
   - the timeline is a list of white cards with type icons, not a vertical rule
 - **Pipeline:**
-  - columns on the page background, each with a header showing the stage chip and its figures
-  - white cards, which lift with a shadow while dragged
-  - the drop position is shown by a gap opening up
-  - late cards carry the Raspberry tag
+  - the header bar with a search box and "Add deal"
+  - the stage totals strip (P3, P4)
+  - four open columns sharing the width, then narrower Won and Lost columns
+  - columns sit on the page background; white cards with 14px corners lift and tilt slightly while dragged
+  - the drop position is shown by a dashed gap opening up
+  - late cards carry the Raspberry tag beside the value
 - **Forms:** a panel slides in from the right. Labels sit above fields. Save is a Sea Green button and Cancel is plain text.
 
 #### Tone

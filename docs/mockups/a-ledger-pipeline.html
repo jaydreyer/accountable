@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Mockup A · Ledger · Pipeline</title>
+<link rel="stylesheet" href="shared/brand.css">
+<link rel="stylesheet" href="a-ledger.css">
+<script src="shared/mock.js"></script>
+<script src="shared/icons.js"></script>
+<script src="a-ledger.js"></script>
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" id="sidebar" data-active="pipeline"></nav>
+  <main class="main">
+    <header class="page-head">
+      <div><h1>Pipeline</h1></div>
+      <div class="head-actions"><button class="btn btn-primary" id="add-btn"></button></div>
+    </header>
+    <section class="panel toolbar">
+      <div class="summary" id="summary"></div>
+      <div class="search"></div>
+    </section>
+    <section class="board" id="board"></section>
+  </main>
+</div>
+<script>
+const M = MOCK;
+renderSidebar();
+document.getElementById("add-btn").innerHTML = ICON("plus", 16) + "Add deal";
+document.querySelector(".search").innerHTML = ICON("search", 16) + " Search deals";
+document.getElementById("summary").innerHTML = [
+  ["Open deals", M.TOTALS.openCount],
+  ["Open value", M.fmtUSD(M.TOTALS.openValue)],
+  ["Expected revenue", M.fmtUSD(M.TOTALS.expected)],
+].map(([l, v]) => `<div class="fig"><span>${l}</span><span class="num">${v}</span></div>`).join("");
+
+// Show a drag in progress: "Developer platform license" moving from Proposal to Negotiation.
+const DRAG = "Developer platform license";
+const card = (x, cls = "") => `
+  <div class="card ${x.isLate ? "late" : ""} ${cls}">
+    <div class="card-name">${x.name}</div>
+    <div class="card-org">${x.org}</div>
+    <div class="card-foot">
+      <span class="card-value num">${M.fmtUSD(x.value)}</span>
+      <span class="avatar" title="${M.CONTACTS[x.c]}">${x.c}</span>
+    </div>
+    <div class="card-date">${ICON("calendar", 13)}<span class="num">${M.fmtDate(x.close)}</span>${x.isLate ? '<span class="tag-late">Late</span>' : ""}</div>
+  </div>`;
+
+document.getElementById("board").innerHTML = M.STAGES.map(st => {
+  const closed = !M.OPEN.includes(st.key);
+  let deals = M.byStage(st.key);
+  const t = M.stageTotals(st.key);
+  let cards = deals.map(x => x.name === DRAG ? `<div class="drop-gap" style="opacity:.5;outline-color:rgba(7,59,76,.2);background:transparent"></div>` : card(x)).join("");
+  if (st.key === "negotiation") {
+    const d = M.DEALS.find(x => x.name === DRAG);
+    const parts = deals.map(x => card(x));
+    parts.splice(1, 0, card({ ...d }, "dragging"));
+    cards = parts.join("");
+  }
+  const figs = closed
+    ? `<div class="col-figs" style="flex-direction:column;gap:2px"><span><b class="num">${t.count + M.MORE_CLOSED[st.key]}</b> deals</span><span>Newest first</span></div>`
+    : `<div class="col-figs" style="flex-direction:column;gap:2px"><span><b class="num">${t.count}</b> deals · <b class="num">${M.fmtUSD(t.value, true)}</b></span><span>Expected <b class="num">${M.fmtUSD(t.expected, true)}</b></span></div>`;
+  return `<div class="col ${closed ? "closed" : ""}">
+    <div class="col-head">
+      <div class="col-title"><span class="chip" style="background:${st.bg};color:${st.fg}">${st.label} <span class="num">${st.prob}%</span></span>
+      <span class="col-add">${ICON("plus", 14)}</span></div>
+      ${figs}
+    </div>
+    ${cards}
+    ${closed ? `<div class="more">+ ${M.MORE_CLOSED[st.key]} earlier</div>` : ""}
+  </div>`;
+}).join("");
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Mockup C · Studio · Dashboard</title>
+<link rel="stylesheet" href="shared/brand.css">
+<link rel="stylesheet" href="c-studio.css">
+<script src="shared/mock.js"></script>
+<script src="shared/icons.js"></script>
+<script src="c-studio.js"></script>
+</head>
+<body>
+<div class="app">
+  <nav class="side" id="side"></nav>
+  <main class="main">
+    <div class="head">
+      <div style="display:flex;align-items:baseline"><h1>Dashboard</h1><span class="tag">Here's where sales stand today.</span></div>
+      <div class="head-r"><div class="search" id="search"></div><button class="btn btn-primary" id="add"></button></div>
+    </div>
+    <div class="layout">
+      <div class="stack-col">
+        <section class="panel headline" id="headline"></section>
+        <section class="panel">
+          <div class="ph"><div><h2>Revenue won</h2><p class="sub">By close date, last 12 months, in USD</p></div>
+            <div class="legend"><span><i class="dot" style="background:var(--sea)"></i>Revenue won</span><span class="num">Total ${0}</span></div></div>
+          <div id="line"></div>
+        </section>
+        <div class="two">
+          <section class="panel">
+            <div class="ph"><div><h2>Sales funnel</h2><p class="sub">Value of every deal that reached each stage</p></div></div>
+            <div class="steps" id="steps"></div>
+            <div class="conv" id="conv"></div>
+          </section>
+          <section class="panel">
+            <div class="ph"><div><h2>Deals won and lost</h2><p class="sub">Count by month, won above the line, lost below</p></div></div>
+            <div id="div-bars"></div>
+            <div class="legend" style="margin-top:6px"><span><i class="dot" style="background:var(--sea)"></i>Won</span><span><i class="dot" style="background:var(--mist)"></i>Lost</span></div>
+          </section>
+        </div>
+      </div>
+      <div class="stack-col">
+        <section class="panel">
+          <div class="ph"><div><h2>Follow-ups</h2><p class="sub">Overdue and the next 7 days</p></div></div>
+          <div class="tabs"><span class="on">All<span class="n">5</span></span><span>Overdue<span class="n">2</span></span><span>This week<span class="n">3</span></span></div>
+          <ul class="todo" id="todo"></ul>
+        </section>
+        <section class="panel">
+          <div class="ph"><div><h2>Recent activity</h2></div><a href="#" style="font-size:12px">View all</a></div>
+          <ul class="feed" id="feed"></ul>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+const M = MOCK;
+renderSide("dashboard");
+document.getElementById("search").innerHTML = ICON("search", 16) + " Search everything";
+document.getElementById("add").innerHTML = ICON("plus", 16) + "Add deal";
+document.querySelector(".legend .num").textContent = "Total " + M.fmtUSD(M.REVENUE_WON.reduce((a, b) => a + b, 0), true);
+
+const change = Math.round(((M.TOTALS.wonThisMonth - M.TOTALS.wonLastMonth) / M.TOTALS.wonLastMonth) * 100);
+document.getElementById("headline").innerHTML = `
+  <div class="big"><div class="l">Expected revenue</div><div class="v">${M.fmtUSD(M.TOTALS.expected, true)}</div><div class="f">From <b>${M.fmtUSD(M.TOTALS.openValue, true)}</b> open pipeline</div></div>
+  <div><div class="l">Open deals</div><div class="v">${M.TOTALS.openCount}</div><div class="f"><b>${M.DEALS.filter(x => x.isLate).length}</b> running late</div></div>
+  <div><div class="l">Won this month</div><div class="v">${M.fmtUSD(M.TOTALS.wonThisMonth, true)}</div><div class="f"><span class="pill-down">${change}%</span> vs Nov, so far</div></div>
+  <div><div class="l">Deals won this month</div><div class="v">${M.TOTALS.dealsWonThisMonth}</div><div class="f">Win rate <b>${M.TOTALS.winRate90}%</b>, 90 days</div></div>`;
+
+document.getElementById("line").innerHTML = M.lineChart({ id: "lg", w: 860, h: 250, values: M.REVENUE_WON, labels: M.MONTHS, dots: false, highlight: 10, tipLabel: "November 2026", stroke: 3, label: "Revenue won by month" });
+
+const max = M.FUNNEL[0].value;
+document.getElementById("steps").innerHTML = M.FUNNEL.map(f => {
+  const st = M.stage(f.key);
+  return `<div class="step"><div class="val">${M.fmtK(f.value)}</div><div class="bar" style="height:${Math.max(18, f.value / max * 160)}px;background:${st.bg}"></div>
+    <div class="lab">${f.label}<span>${f.count} deals</span></div></div>`;
+}).join("");
+document.getElementById("conv").innerHTML = M.FUNNEL.map((f, i) => `<span>${i ? "→ " + Math.round(f.value / M.FUNNEL[i - 1].value * 100) + "%" : "Start"}</span>`).join("");
+
+// diverging bars: won up, lost down
+(function () {
+  const w = 400, h = 220, mid = 128, unit = 16, slot = (w - 20) / 12, bw = 14;
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="Deals won and lost by month">`;
+  s += `<line x1="10" x2="${w - 10}" y1="${mid}" y2="${mid}" stroke="var(--ink-3)"/>`;
+  M.MONTHS.forEach((m, i) => {
+    const cx = 10 + slot * i + slot / 2, a = M.DEALS_WON[i], b = M.DEALS_LOST[i];
+    s += `<rect x="${cx - bw / 2}" y="${mid - a * unit - 1}" width="${bw}" height="${a * unit}" rx="4" fill="var(--sea)"/>`;
+    s += `<text x="${cx}" y="${mid - a * unit - 6}" text-anchor="middle" font-size="10" fill="var(--ink-2)" font-family="JetBrains Mono">${a}</text>`;
+    s += `<rect x="${cx - bw / 2}" y="${mid + 1}" width="${bw}" height="${b * unit}" rx="4" fill="var(--mist)"/>`;
+    s += `<text x="${cx}" y="${h - 4}" text-anchor="middle" font-size="11" fill="var(--ink-3)">${m[0]}</text>`;
+  });
+  document.getElementById("div-bars").innerHTML = s + "</svg>";
+})();
+
+document.getElementById("todo").innerHTML = M.FOLLOW_UPS.map(f => `
+  <li><span class="box"></span><div><div class="w">${f.what}</div>
+  <div class="m">${f.overdue ? '<span class="tag-late">Overdue</span>' : ""}<span class="num">${M.fmtShort(f.due)}</span> · <a href="#">${f.on}</a></div></div></li>`).join("");
+
+document.getElementById("feed").innerHTML = M.ACTIVITY.map(a => `
+  <li class="${a.type}"><span class="ic">${ICON(a.type, 14)}</span><div><div class="t">${a.text}</div>
+  <div class="m"><a href="#">${a.on}</a> · <span class="num">${a.when}</span></div></div></li>`).join("");
+</script>
+</body>
+</html>

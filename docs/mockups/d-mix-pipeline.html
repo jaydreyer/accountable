@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Mockup D · Mix · Pipeline</title>
+<link rel="stylesheet" href="shared/brand.css">
+<link rel="stylesheet" href="a-ledger.css">
+<link rel="stylesheet" href="d-mix.css">
+<script src="shared/mock.js"></script>
+<script src="shared/icons.js"></script>
+<script src="a-ledger.js"></script>
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" id="sidebar" data-active="pipeline"></nav>
+  <main class="main">
+    <header class="page-head">
+      <div><h1>Pipeline</h1></div>
+      <div class="head-actions"><div class="search" id="search"></div><button class="btn btn-primary" id="add-btn"></button></div>
+    </header>
+    <div class="studio">
+      <section class="flow" id="flow"></section>
+      <section class="board" id="board"></section>
+    </div>
+  </main>
+</div>
+<script>
+const M = MOCK;
+renderSidebar();
+document.getElementById("search").innerHTML = ICON("search", 16) + " Search deals";
+document.getElementById("add-btn").innerHTML = ICON("plus", 16) + "Add deal";
+
+const open = M.OPEN.map(k => ({ st: M.stage(k), ...M.stageTotals(k) }));
+document.getElementById("flow").innerHTML = open.map(o => `
+  <div class="seg" style="background:${o.st.bg};color:${o.st.fg}">
+    <div class="s"><span>${o.st.label}</span><span class="num" style="font-weight:500">${o.count}</span></div>
+    <div class="v">${M.fmtUSD(o.value, true)}</div><div class="e">Exp. ${M.fmtUSD(o.expected, true)}</div></div>`).join("") +
+  `<div class="total"><div class="s">All open deals · ${M.TOTALS.openCount}</div><div class="v">${M.fmtUSD(M.TOTALS.openValue, true)}</div><div class="e">Exp. ${M.fmtUSD(M.TOTALS.expected, true)}</div></div>`;
+
+const DRAG = "Telehealth expansion"; // reordering inside Negotiation: moving to the top
+const card = (x, cls = "") => {
+  const st = M.stage(x.stage);
+  return `<div class="card ${cls}">
+    <div class="n">${x.name}</div>
+    <div class="o">${x.org}</div>
+    <div class="v">${M.fmtUSD(x.value, true)}</div><div class="p">${x.isLate ? '<span class="tag-late">Late</span> ' : ""}${x.prob}%</div>
+    <div class="foot"><span class="d">${ICON("calendar", 13)}${M.fmtDate(x.close)}</span>
+    <span class="avatar" style="background:${st.bg};color:${st.fg}">${x.c}</span></div>
+  </div>`;
+};
+
+const cols = M.OPEN.map(k => {
+  const st = M.stage(k);
+  const parts = M.byStage(k).map(x => x.name === DRAG ? `<div class="ghost"></div>` : card(x));
+  if (k === "negotiation") parts.unshift(card(M.DEALS.find(x => x.name === DRAG), "dragging"));
+  return `<div class="col">
+    <div class="col-h"><span class="l"><span class="dot" style="background:${st.bg}"></span>${st.label}<span class="c">${M.byStage(k).length}</span></span>
+    <span class="add">${ICON("plus", 14)}</span></div>
+    ${parts.join("")}</div>`;
+}).join("");
+
+// Won and Lost: one column each, as compact lists, newest first.
+const closedCol = k => {
+  const st = M.stage(k), t = M.stageTotals(k);
+  return `<div class="col">
+    <div class="col-h"><span class="l"><span class="chip" style="background:${st.bg};color:${st.fg}">${st.label}</span><span class="c">${t.count + M.MORE_CLOSED[k]}</span></span>
+    <span class="add">${ICON("plus", 14)}</span></div>
+    <div class="closed">
+    ${M.byStage(k).map(x => `<div class="row"><span class="n">${x.name}</span><span class="o">${x.org}</span><span class="v">${M.fmtK(x.value)}</span><span class="d">${M.fmtShort(x.close)}</span></div>`).join("")}
+    <div class="more"><a href="#">+ ${M.MORE_CLOSED[k]} earlier</a></div></div></div>`;
+};
+document.getElementById("board").innerHTML = cols + closedCol("won") + closedCol("lost");
+</script>
+</body>
+</html>
