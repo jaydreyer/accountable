@@ -64,7 +64,7 @@ All seven phases of `docs/plan.md` are built:
 6. **Dashboard:** the metrics route; the top panel, revenue line, funnel, won and lost bars, pipeline by stage, follow-ups and recent activity.
 7. **Finish:** the full suite passes, including the axe scans; `npm run trace -- --strict` passes.
 
-Test counts at the last `npm test` (all passing, 2026-12-06): 30 script tests, 72 frontend tests in 17 files, 71 backend tests, 43 end-to-end tests.
+Test counts at the last `npm test` (all passing, 2026-12-06): 30 script tests, 72 frontend tests in 17 files, 73 backend tests, 43 end-to-end tests.
 
 ### Bugs the tests found, now fixed
 
@@ -72,6 +72,12 @@ Test counts at the last `npm test` (all passing, 2026-12-06): 30 script tests, 7
 - Keyboard moves (P7) only lifted the card: the lifted card's tilt widened its box, so its own column counted as "to the right". The arrow keys now look a few pixels past the card.
 - Two stage changes in the same second could show in the wrong order on the timeline. The backend now keeps milliseconds, and the frontend sorts timestamps by time rather than as text.
 - A blank optional email gave a 500; blank optional text now saves as empty.
+
+### Fixed after review against `docs/REVIEW.md`
+
+- Deleting an organization deleted its contacts' activities on other organizations' deals, including stage changes. Those now stay on their deals with the contact cleared, as D2 does, and the confirmation counts them.
+- The server answered requests for any `Host`, so a web page could use DNS rebinding to read or change the data. It now answers only `localhost` and `127.0.0.1`.
+- The spec now describes the organization delete's refusal when one of its contacts leads a deal elsewhere (D1 and the error table).
 
 ### Choices that differ from the spec or brand
 

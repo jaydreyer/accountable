@@ -45,3 +45,12 @@ def test_unknown_path(client):
     response = client.get(f"{API}/widgets")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
+
+
+def test_other_hosts_refused(client):
+    """[API] requests addressed to any host but localhost are refused, so DNS rebinding can't reach the data"""
+    assert client.get(f"{API}/organizations").status_code == 200
+    assert client.get(f"{API}/organizations", headers={"Host": "127.0.0.1:8000"}).status_code == 200
+    for host in ("evil.example", "evil.example:8000", "localhost.evil.example"):
+        assert client.get(f"{API}/organizations", headers={"Host": host}).status_code == 400
+        assert client.get("/", headers={"Host": host}).status_code == 400

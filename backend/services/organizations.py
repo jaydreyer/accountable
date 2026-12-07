@@ -1,6 +1,6 @@
 """Organizations: CRUD, search, counts and open value, and the cascade delete (D1)."""
 
-from sqlalchemy import Connection, delete, func, insert, or_, select, update
+from sqlalchemy import Connection, and_, delete, func, insert, or_, select, update
 
 from ..db import activities, contacts, deals, organizations
 from ..errors import CONTACT_IN_USE, ApiError, not_found
@@ -99,10 +99,23 @@ def cascade(conn: Connection, organization_id: str) -> dict:
     """What deleting this organization removes. Shared by the preview and the delete."""
     contact_ids = conn.execute(select(contacts.c.id).where(contacts.c.organization_id == organization_id)).scalars().all()
     deal_ids = conn.execute(select(deals.c.id).where(deals.c.organization_id == organization_id)).scalars().all()
+    a = activities.c
+    # Its deals' activities go, and so do its contacts' activities that aren't on any deal.
     activity_ids = (
         conn.execute(
-            select(activities.c.id).where(
-                or_(activities.c.contact_id.in_(contact_ids), activities.c.deal_id.in_(deal_ids))
+            select(a.id).where(
+                or_(a.deal_id.in_(deal_ids), and_(a.contact_id.in_(contact_ids), a.deal_id.is_(None)))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # Its contacts' activities on deals at other organizations stay on those deals with the
+    # contact link cleared, as in D2, so a deal's history goes only when the deal does.
+    kept_ids = (
+        conn.execute(
+            select(a.id).where(
+                a.contact_id.in_(contact_ids), a.deal_id.is_not(None), a.deal_id.not_in(deal_ids)
             )
         )
         .scalars()
@@ -119,6 +132,7 @@ def cascade(conn: Connection, organization_id: str) -> dict:
         "contact_ids": list(contact_ids),
         "deal_ids": list(deal_ids),
         "activity_ids": list(activity_ids),
+        "kept_activity_ids": list(kept_ids),
         "blocking_deals": [{"id": r.id, "name": r.name} for r in blocking],
     }
 
@@ -136,6 +150,9 @@ def delete_(conn: Connection, organization_id: str) -> None:
             [{"field": "deal_id", "issue": d["id"]} for d in plan["blocking_deals"]],
         )
     conn.execute(delete(activities).where(activities.c.id.in_(plan["activity_ids"])))
+    conn.execute(
+        update(activities).where(activities.c.id.in_(plan["kept_activity_ids"])).values(contact_id=None)
+    )
     conn.execute(delete(deals).where(deals.c.id.in_(plan["deal_ids"])))
     conn.execute(delete(contacts).where(contacts.c.id.in_(plan["contact_ids"])))
     conn.execute(delete(organizations).where(organizations.c.id == organization_id))

@@ -25,7 +25,7 @@ def preview(conn: Connection, record_type: str, record_id: str) -> dict:
                 "contacts": len(plan["contact_ids"]),
                 "deals": len(plan["deal_ids"]),
                 "activities": len(plan["activity_ids"]),
-                "activities_kept_on_deals": 0,
+                "activities_kept_on_deals": len(plan["kept_activity_ids"]),
             },
         }
     if record_type == "contact":

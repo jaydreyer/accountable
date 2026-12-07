@@ -128,7 +128,7 @@ Each requirement has an ID so tests and status notes can refer to it.
 
 ### Deleting
 
-- **D1** **Deleting an organization** deletes its contacts, its deals and all their activities. The confirmation shows the count of each.
+- **D1** **Deleting an organization** deletes its contacts, its deals, its deals' activities and its contacts' activities that aren't on a deal. The confirmation shows the count of each. As in D2, a contact's activities on another organization's deal stay on that deal with the contact link cleared, and the confirmation says how many stay. It's refused while one of its contacts is the main contact of a deal at another organization (a contact who moved here), and the message lists those deals with links.
 - **D2** **Deleting a contact** deletes the activities linked only to that contact. It's refused while the contact is the main contact of any deal, and the message lists those deals with links. An activity linked to the contact and to a deal stays on the deal, with its contact link cleared, so stage-change entries go only when their deal is deleted. The confirmation shows how many activities are deleted and how many stay on deals.
 - **D3** **Deleting a deal** deletes its activities, including its stage-change entries.
 
@@ -246,6 +246,7 @@ Each kind of record has its own SQLite table. IDs are strings with a prefix, suc
 - **Conventions:** snake_case everywhere and no verbs in paths. Responses carry an `X-Request-Id` header.
 - **Collections:** returned as `{ "data": [...], "pagination": { "next_cursor", "has_more" } }`, with `cursor` and `limit` query parameters (default 20, maximum 100).
 - **Money:** `{ "amount": 4820000, "currency": "USD" }`, where the amount is in cents. Only `USD` is accepted.
+- **Hosts:** the server answers only requests addressed to `localhost` or `127.0.0.1`, and refuses any other `Host` with `400`, so a web page can't reach the data through DNS rebinding.
 - **Rate-limit headers:** left out, because the app runs locally with one user. This is a known departure from the team's REST standards, to revisit when the app is hosted.
 - **Dates and times:** timestamps are ISO 8601 UTC (`2026-03-14T15:30:00Z`). `close_date` and `follow_up_date` are calendar dates (`2026-03-14`) with no time zone.
 - **Default order:** organizations by name, contacts by last name then first name, deals by stage order then position (Won and Lost by close date, newest first), activities by `occurred_at`, newest first. There are no sort parameters, because tables sort in the browser (concern 5).
@@ -278,7 +279,7 @@ Each kind of record has its own SQLite table. IDs are strings with a prefix, suc
 |---|---|---|
 | `validation_failed` | 422 | A field is missing or invalid, or the main contact isn't in the deal's organization |
 | `not_found` | 404 | No record with that ID. A DELETE of a missing record still returns `204`. |
-| `contact_in_use` | 409 | D2 |
+| `contact_in_use` | 409 | D1 (a contact here leads a deal elsewhere), D2 |
 | `activity_read_only` | 409 | R5 |
 | `internal_error` | 500 | Anything unexpected |
 

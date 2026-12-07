@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import clock, config
 from .db import SchemaMismatchError, check_schema, make_engine
@@ -17,6 +18,8 @@ from .routers import activities, contacts, dashboard_metrics, deals, deletion_pr
 from .services.sample_data import load_sample_data
 
 log = logging.getLogger("accountable")
+
+ALLOWED_HOSTS = ("localhost", "127.0.0.1")
 
 API_DESCRIPTION = """\
 `crm_records_v1`: the Accountable CRM's records API.
@@ -123,6 +126,9 @@ def create_app(db_path: Path | None = None, test_mode: bool | None = None, seed_
             load_sample_data(conn, clock.today())  # G3: a brand-new database gets the sample data
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    # Only answer requests addressed to this computer, so a web page can't use DNS rebinding
+    # to reach the API under its own domain and read or change the data.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
     app.state.engine = engine
     app.mount("/api/v1", build_api(engine, path, test_mode))
 

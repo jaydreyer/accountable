@@ -66,8 +66,9 @@ def update_organization(request: Request, organization_id: str, data: Organizati
     status_code=204,
     summary="Delete an organization",
     description=(
-        "**Side effects (D1):** also deletes the organization's contacts, its deals, and every activity "
-        "linked to any of them, in one transaction. Refused with `409 contact_in_use` if one of its contacts "
+        "**Side effects (D1):** also deletes the organization's contacts, its deals, its deals' activities and "
+        "its contacts' activities that aren't on a deal, in one transaction. Its contacts' activities on other "
+        "organizations' deals stay on those deals with `contact_id` cleared (as D2). Refused with `409 contact_in_use` if one of its contacts "
         "is the main contact of a deal at another organization. Deleting a missing organization returns `204`."
     ),
     responses=errors("contact_in_use"),

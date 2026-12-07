@@ -16,9 +16,12 @@ export function deleteWording(preview: DeletionPreview): { title: string; body: 
     const linked = [counts.contacts && plural(counts.contacts, "contact"), counts.deals && plural(counts.deals, "deal")].filter(Boolean) as string[];
     const parts = linked.length ? `${name}, its ${listWords(linked)}` : name;
     const activities = counts.activities ? `, and their ${plural(counts.activities, "activity", "activities")}` : "";
+    const kept = counts.activities_kept_on_deals
+      ? ` ${plural(counts.activities_kept_on_deals, "activity", "activities")} on other organizations' deals ${counts.activities_kept_on_deals === 1 ? "stays" : "stay"} on those deals.`
+      : "";
     return {
       title: `Delete ${name}?`,
-      body: `This deletes ${parts}${activities}. This can't be undone.`,
+      body: `This deletes ${parts}${activities}.${kept} This can't be undone.`,
       button: linked.length ? `Delete organization, ${listWords(linked)}` : "Delete organization",
     };
   }

@@ -100,6 +100,28 @@ def test_preview_missing_and_bad_type(client):
     assert client.get(f"{API}/deletion_previews/widget/x").status_code == 422
 
 
+def test_organization_delete_keeps_history_on_other_deals(client, make, engine):
+    """[D1] [D2] an organization delete keeps its contacts' activities on other organizations' deals, with the contact cleared"""
+    home, away = make.org(), make.org()
+    ann, bob = make.contact(away), make.contact(away)
+    deal = make.deal(away, ann)
+    make.patch(f"/deals/{deal['id']}", {"stage": "qualified"})  # stage change linked to Ann
+    make.activity(deal_id=deal["id"], description="Call on the deal")  # linked to Ann
+    make.activity(contact_id=ann["id"], description="Contact only")
+    make.patch(f"/deals/{deal['id']}", {"main_contact_id": bob["id"]})
+    make.patch(f"/contacts/{ann['id']}", {"organization_id": home["id"]})
+
+    p = preview(make, "organization", home["id"])
+    assert p["can_delete"] is True
+    assert p["counts"] == {"contacts": 1, "deals": 0, "activities": 1, "activities_kept_on_deals": 2}
+
+    assert client.delete(f"{API}/organizations/{home['id']}").status_code == 204
+    timeline = make.get(f"/activities?deal_id={deal['id']}")["data"]
+    assert sorted(a["description"] for a in timeline) == ["Call on the deal", "Moved from New to Qualified"]
+    assert all(a["contact_id"] is None for a in timeline)
+    assert count(engine, activities) == 2
+
+
 def test_organization_blocked_by_outside_deal(client, make):
     """[D1] an organization delete is refused while one of its contacts leads a deal elsewhere"""
     home, away = make.org(), make.org()
