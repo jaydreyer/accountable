@@ -1,0 +1,42 @@
+/* Brand tokens (brand skill, spec "Colors"). Fonts are bundled with @fontsource so the app works offline. */
+@import "@fontsource/instrument-sans/400.css";
+@import "@fontsource/instrument-sans/500.css";
+@import "@fontsource/instrument-sans/600.css";
+@import "@fontsource/instrument-sans/700.css";
+@import "@fontsource/instrument-serif/400-italic.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+:root {
+  --bg: #f0f4f5;
+  --panel: #ffffff;
+  --ink: #073b4c;
+  --ink-2: rgba(7, 59, 76, 0.74);
+  --ink-3: rgba(7, 59, 76, 0.45);
+  --divider: #e6ecee;
+  --sea: #06d6a0;
+  --sea-ink: #03795a;
+  --sea-light: #7befcf;
+  --mari: #ffc145;
+  --mari-ink: #8a5d00;
+  --coral: #f78c6b;
+  --coral-ink: #a8482a;
+  --coral-light: #ffb49c;
+  --cer: #118ab2;
+  /* Cerulean darkened for link text and for white text on Negotiation (4.5:1 or better). */
+  --cer-ink: #0e7598;
+  --rasp: #ef476f;
+  --rasp-ink: #c0254d;
+  /* Raspberry darkened just enough for white text to reach 4.5:1 (tags, destructive buttons). */
+  --rasp-strong: #d63a60;
+  --midnight: #073b4c;
+  --mist: #cdd8db;
+  --mist-75: rgba(205, 216, 219, 0.8);
+  --shadow: 0 1px 2px rgba(7, 59, 76, 0.06), 0 4px 16px rgba(7, 59, 76, 0.06);
+  --shadow-lift: 0 12px 32px rgba(7, 59, 76, 0.22);
+  --radius: 12px;
+  --sans: "Instrument Sans", system-ui, sans-serif;
+  --serif: "Instrument Serif", Georgia, serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}

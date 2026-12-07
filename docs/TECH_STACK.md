@@ -11,9 +11,12 @@ For now it runs locally. Later, Supabase will provide sign-in and the database, 
 
 Commands are npm scripts in a `package.json` at the repo root, with `frontend/` as an npm workspace, so they work the same on Mac, Linux and Windows:
 
-- `npm run dev` starts the backend and the frontend together
+- `npm start` is the one command for users: it checks for Node.js and uv, installs and builds when needed, starts the app and opens it in the browser
+- `npm run dev` starts the backend and the frontend together, each reloading on edits
+- `npm run build` builds the frontend when its source has changed
 - `npm test` runs all the tests and fails if any test fails
-- `npm run seed` resets the database to the sample data
+- `npm run seed` resets the database to the sample data, after a confirmation and a backup
+- `npm run trace` lists each requirement in `docs/spec.md` with the tests that prove it
 
 `docs/STATUS.md` says how to run the app. `README.md` is the course's own guide, so leave it as it is.
 

@@ -43,6 +43,11 @@ htmlcov/
 coverage.xml
 coverage/
 
+# Accountable's own data, backups and build stamp
+data/
+frontend/dist/
+.build-stamp
+
 # Local databases
 *.db
 *.sqlite
