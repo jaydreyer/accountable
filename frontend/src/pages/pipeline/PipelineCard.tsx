@@ -48,11 +48,11 @@ export function PipelineCard({
         {deal.name}
       </Link>
       <div className="o">{deal.organization_name}</div>
-      <div className="v">
-        {formatMoneyShort(deal.value)}
+      <div className="v">{formatMoneyShort(deal.value)}</div>
+      <div className="p">
         {late && <LateTag />}
+        {deal.probability}%
       </div>
-      <div className="p">{deal.probability}%</div>
       <div className="foot">
         <span className="d">
           <Icon name="calendar" size={13} />

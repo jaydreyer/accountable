@@ -64,7 +64,7 @@ All seven phases of `docs/plan.md` are built:
 6. **Dashboard:** the metrics route; the top panel, revenue line, funnel, won and lost bars, pipeline by stage, follow-ups and recent activity.
 7. **Finish:** the full suite passes, including the axe scans; `npm run trace -- --strict` passes.
 
-Test counts at the last `npm test` (all passing): 30 script tests, 72 frontend tests in 17 files, 71 backend tests, 43 end-to-end tests.
+Test counts at the last `npm test` (all passing, 2026-12-06): 30 script tests, 72 frontend tests in 17 files, 71 backend tests, 43 end-to-end tests.
 
 ### Bugs the tests found, now fixed
 
@@ -85,13 +85,24 @@ Not yet done:
 
 - [ ] X2: `npm run dev`, then an edit in `frontend/src` and one in `backend/` each reload.
 - [ ] Table columns on Contacts and Deals match the spec (Organizations is covered by a test).
-- [ ] Colors, layout and tone against mockup D and the brand skill, screen by screen, including the contrast of the darker text colors.
+- [ ] Colors, layout and tone against the brand skill on every screen, including the contrast of the darker text colors. The dashboard and pipeline have been compared with mockup D in Playwright screenshots at 1440px (see below).
 - [ ] Instrument Serif appears once only (the dashboard greeting).
 - [ ] Clean install on the Mac from a fresh clone (no `node_modules`, `.venv`, `data` or `frontend/dist`), following only this file.
 - [ ] Criterion 8, first pass: every section and action in Chrome with the console open.
 - [ ] Criterion 8, second pass: the product owner uses it as a salesperson would and judges each screen by eye.
 
-Small things noticed while building, worth a look in that run: the won and lost bar chart's y-axis is taller than its data needs, and the funnel's labels are cramped on its narrow bottom bands.
+### Compared with mockup D
+
+The built dashboard and pipeline were screenshotted with Playwright at 1440px and compared with `docs/mockups/d-mix-*.png`. Fixed:
+
+- Funnel: bands now taper from full width to no less than 45%, as in the mockup, so the labels on the bottom bands fit. The labels and tooltips still give the real values.
+- Won and lost bars: the y-axis stops at the first round number at or above the busiest month, instead of always showing five ticks.
+- Revenue line: the y-axis uses round steps ($50K, not $55K).
+- Pipeline: Won and Lost columns are 172px, as in the mockup, which gives the open columns room; card and row titles no longer keep space for the drag handle, which now has a white background when it shows; the Late tag sits beside the probability, as in the mockup.
+
+Left as is: the sidebar stops at the first screen in a full-page screenshot, but it is sticky, so it fills the window when the page is scrolled. The sample data has fewer won deals than the mockup's, so the bars and funnel look sparser.
+
+Also fixed while running the suite: a timing race in the X1 install test (the file system's clock can run ahead of `Date.now()`, so a fresh install could look older than its lock file), and a race in the P2/P6 empty-column drag test, which read the board before it reloaded. Note: `npm test` needs Node 24 or later on the PATH; with Node 22 first, the two `npm start` tests fail at the version check.
 
 ## Setup
 

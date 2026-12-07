@@ -88,7 +88,7 @@ test("[P2] [P6] a card dropped into an empty column lands there", async ({ page 
   await drag(page, moving, column(page, "negotiation"));
   await expect(cards(page, "negotiation")).toHaveCount(1);
   await page.reload();
-  expect(await columnIds(page, "negotiation")).toEqual([id]);
+  await expect.poll(() => columnIds(page, "negotiation")).toEqual([id]);
   expect(await apiGet<Deal>(page, `/deals/${id}`)).toMatchObject({ stage: "negotiation", probability: 75 });
 });
 

@@ -17,6 +17,19 @@ import { stageColor, useStages } from "../../api/stages";
 import type { DashboardMetrics } from "../../api/types";
 import { formatMoney, formatMoneyShort, formatPercent, monthLabel, monthLongLabel } from "../../lib/format";
 
+/** Round axis ticks from zero: steps of 1, 2, 2.5 or 5 times a power of ten, about `count` of them. */
+export function niceTicks(max: number, count = 5, integer = false): number[] {
+  if (!(max > 0)) return [0, 1];
+  const rough = max / count;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const steps = integer ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10];
+  let step = power * (steps.find((m) => power * m >= rough) ?? 10);
+  if (integer) step = Math.max(1, Math.round(step));
+  const ticks = [0];
+  while (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
+  return ticks;
+}
+
 type TipProps = { active?: boolean; payload?: { value?: number; payload?: Record<string, unknown>; name?: string; color?: string }[]; label?: string };
 
 function RevenueTip({ active, payload }: TipProps) {
@@ -32,6 +45,7 @@ function RevenueTip({ active, payload }: TipProps) {
 
 export function RevenueLine({ months }: { months: DashboardMetrics["months"] }) {
   const data = months.map((m) => ({ month: m.month, label: monthLabel(m.month), cents: m.revenue_won.amount }));
+  const ticks = niceTicks(Math.max(...data.map((d) => d.cents), 0));
   return (
     <div style={{ height: 240 }} data-testid="revenue-chart" aria-label="Revenue won by month, line chart" role="img">
       <ResponsiveContainer width="100%" height="100%">
@@ -50,6 +64,8 @@ export function RevenueLine({ months }: { months: DashboardMetrics["months"] }) 
             axisLine={false}
             tickLine={false}
             width={56}
+            ticks={ticks}
+            domain={[0, ticks[ticks.length - 1]]}
             tickFormatter={(v: number) => formatMoneyShort(v, false)}
           />
           <Tooltip content={<RevenueTip />} cursor={{ stroke: "rgba(205,216,219,.4)", strokeDasharray: "3 3" }} />
@@ -85,13 +101,15 @@ function WonLostTip({ active, payload }: TipProps) {
 
 export function WonLostBars({ months }: { months: DashboardMetrics["months"] }) {
   const data = months.map((m) => ({ month: m.month, label: monthLabel(m.month), won: m.won_count, lost: m.lost_count }));
+  // The axis stops at the first round number at or above the busiest month, not a fixed five ticks.
+  const ticks = niceTicks(Math.max(...data.map((d) => Math.max(d.won, d.lost)), 0), 3, true);
   return (
     <div style={{ height: 270 }} data-testid="won-lost-chart" aria-label="Deals won and lost by month, bar chart" role="img">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 10, right: 4, bottom: 0, left: -24 }} barGap={2} barCategoryGap="22%">
           <CartesianGrid stroke="#E6ECEE" vertical={false} />
           <XAxis dataKey="label" tick={{ fill: "rgba(7,59,76,.74)", fontSize: 10 }} axisLine={false} tickLine={false} interval={0} />
-          <YAxis allowDecimals={false} tick={{ fill: "rgba(7,59,76,.74)", fontSize: 10 }} axisLine={false} tickLine={false} />
+          <YAxis allowDecimals={false} ticks={ticks} domain={[0, ticks[ticks.length - 1]]} tick={{ fill: "rgba(7,59,76,.74)", fontSize: 10 }} axisLine={false} tickLine={false} />
           <Tooltip content={<WonLostTip />} cursor={{ fill: "rgba(7,59,76,.05)" }} />
           <Bar dataKey="won" name="Won" fill="#06D6A0" radius={[4, 4, 4, 4]} isAnimationActive={false} />
           <Bar dataKey="lost" name="Lost" fill="#CDD8DB" radius={[4, 4, 4, 4]} isAnimationActive={false} />
@@ -118,8 +136,9 @@ export function SalesFunnel({ funnel }: { funnel: DashboardMetrics["funnel"] }) 
   const stages = useStages();
   const data = funnel.map((f) => ({
     label: stages.label(f.stage),
-    // Recharts sizes each band by `size`; a small floor keeps empty stages visible.
-    size: Math.max(f.value.amount, (funnel[0]?.value.amount ?? 0) * 0.06, 1),
+    // Recharts sizes each band by `size`. Bands taper from full width to no less than 45%,
+    // as in mockup D, so the narrow bottom bands still fit their labels; the labels give the real values.
+    size: (funnel[0]?.value.amount || 1) * (0.45 + 0.55 * (f.value.amount / (funnel[0]?.value.amount || 1))),
     cents: f.value.amount,
     count: f.deal_count,
     fill: stageColor(f.stage).fill,
