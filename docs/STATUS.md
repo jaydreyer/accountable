@@ -114,6 +114,12 @@ The first run found 17 ESLint problems, 71 ty diagnostics, 1 ruff finding and 56
 
 One bug turned up, and it was there before these checks: when a card moved into another column with the arrow keys (P9), the gap showing where it would land stayed one key press behind. The card still dropped in the right place. The board only updated the gap on dnd-kit's `onDragMove`, which reports the column the card was over before the move. Fixed: the board also updates the gap on `onDragOver`, which dnd-kit sends as soon as the card is over a new column. A unit test and an end-to-end test both fail without the fix, and it was checked by hand in Chrome.
 
+## Hooks
+
+- **Git pre-commit, through lefthook** (`lefthook.yml`): formats the staged files with Prettier and ruff format and stages the result, then runs ESLint and ruff check on the staged files, tsc and ty on the whole project, and gitleaks on the staged changes. It leaves out the tests, so a commit takes about a second. `npm install` installs it, through the `prepare` script, because npm 11 skips lefthook's own install script.
+- **Claude Code, when a turn ends** (`.claude/hooks/check-on-stop.mjs`): runs `npm run check:quick`, and if it fails, keeps the agent working with the output. It blocks only once a turn, so a failure the agent can't fix doesn't loop.
+- **Claude Code, before an edit** (`.claude/hooks/protect-env.mjs`): blocks the file tools from changing `.env` or `.env.*` (except `.env.example`), and blocks any shell command that names one of those files.
+
 ## Running Accountable
 
 This runs on your own computer, and nothing you enter leaves it.
