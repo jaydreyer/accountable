@@ -118,7 +118,7 @@ One bug turned up, and it was there before these checks: when a card moved into 
 
 - **Git pre-commit, through lefthook** (`lefthook.yml`): formats the staged files with Prettier and ruff format and stages the result, then runs ESLint and ruff check on the staged files, tsc and ty on the whole project, and gitleaks on the staged changes. It leaves out the tests, so a commit takes about a second. `npm install` installs it, through the `prepare` script, because npm 11 skips lefthook's own install script.
 - **Claude Code, when a turn ends** (`.claude/hooks/check-on-stop.mjs`): runs `npm run check:quick`, and if it fails, keeps the agent working with the output. It blocks only once a turn, so a failure the agent can't fix doesn't loop.
-- **Claude Code, before an edit** (`.claude/hooks/protect-env.mjs`): blocks the file tools from changing `.env` or `.env.*` (except `.env.example`), and blocks any shell command that names one of those files.
+- **Claude Code, before an edit** (`.claude/hooks/protect-env.mjs`): blocks the file tools from changing `.env` or `.env.*` (except `.env.example`), and blocks shell commands that write to one: a redirect into it, a command that changes files (`cp`, `mv`, `rm`, `tee`, `sed -i` and the like) naming it, or an inline script (`python -c`, `node -e` and the like) naming it. A command that only mentions `.env`, such as a commit message or a `grep`, is allowed.
 
 ## Running Accountable
 
