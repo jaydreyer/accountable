@@ -101,7 +101,7 @@ Say if you want any of these changed.
 - **N4.** Opening a record that no longer exists shows "This deal no longer exists" (or the matching word) with a link back to its section. So does an address that couldn't be a record, such as `/deals/abc`. An unknown address shows "This page no longer exists" with a link to the Dashboard, and keeps the top bar.
 - **N5.** If the backend can't be reached, the app says so and says to check that Accountable is still running. It never shows a blank screen.
 - **N6.** If a screen's data can't be read for any other reason, the screen says so and offers Try again. What's already showing stays, and a failed read never shows figures or an empty list as if they were real.
-- **N7.** A button in the top bar switches between light and dark mode, on every screen, including the not-found pages. Every section, chart, dialog, picker, tooltip and message follows the mode at once, with no reload and nothing typed into an open form lost.
+- **N7.** A button in the top bar switches between light and dark mode, on every screen, including the not-found pages. Every section, chart, dialog, picker, tooltip and message follows the mode at once, with no reload. Dialogs are modal, so the button can't be pressed while one is open.
 - **N8.** The app opens in light mode until dark mode is chosen. The choice is remembered in this browser, so it survives a refresh, a restart and `npm run seed` or `npm run empty`. If the browser can't store it, the button still works for the visit and the app opens in light mode next time, with no error. A remembered dark mode shows from the first paint, with no flash of light mode.
 
 ## Tables
@@ -565,7 +565,7 @@ Every color lives in `styles.css` as a token with a light value and a dark value
 |---|---|---|---|
 | Page | `#F0F4F5` | `#04232E` | Page background |
 | Panel | `#FFFFFF` | `#000000` | Panels, cards, the top bar, dialogs, pickers, tooltips, messages |
-| Hover | `#F0F4F5` | `#0B2E3A` | Row hover, hover tint on buttons and section links |
+| Hover | `#F0F4F5` | `#0B2E3A` | Row hover, and the hover tint on section links and the status filter. Icon buttons hover to Panel instead, so they show against a hovered row. |
 | Ink | `#073B4C` Midnight | `#CDD8DB` Sea Mist | All body text and headings (dark: 14.44:1, 11.24:1) |
 | Muted ink | `#4A6B76` | `#8AA4AD` | Secondary text (light: 5.74:1, 5.19:1; dark: 7.99:1, 6.22:1, and 5.45:1 on Hover) |
 | Primary | `#06D6A0` Sea Green, Midnight text | Same | Main buttons, current section |
@@ -575,16 +575,19 @@ Every color lives in `styles.css` as a token with a light value and a dark value
 | Alert | `#EF476F` Raspberry, white text | Same | Delete buttons, charts |
 | Small chip, Information | `#107FA4`, white text | Same | Negotiation chips (4.57:1) |
 | Small chip, Alert | `#D23E62`, white text | Same | Late, Overdue and Lost chips, the connection message (4.56:1) |
+| On bright fill | `#073B4C` Midnight | Same | Text on Sea Green, Marigold, Coral and the dark-mode Won fill, such as the current section, the primary button, chips and column headers. Ink would turn pale here in dark mode. |
+| On strong fill | `#FFFFFF` White | Same | Text on Cerulean, Raspberry and the small chip shades |
 | Late tint | `#FDECF1` | `#3A1422` | Late cards (light: Midnight 10.61:1, muted 5.05:1; dark: Sea Mist 11.08:1, muted 6.13:1) |
 | Won fill | `#073B4C` Midnight, Sea Mist text | `#CDD8DB` Sea Mist, Midnight text | The Won stage everywhere, and the bar chart (8.3:1 either way) |
 | Soft bar | `#839DA5` | `#5E7A84` | The bar chart's current month |
 | Grid | `#E4ECEE` | `#1B3A45` | Chart grid lines |
-| Pill | Sea Mist at 50% | `#1B3A45` | The funnel's percentage pills (dark: Sea Mist 8.31:1) |
-| Link underline | `#CDD8DB` Sea Mist | `#8AA4AD` | The underline under text links, which turns to ink on hover |
+| Pill | `#F0F4F5` | `#1B3A45` | The funnel's percentage pills (dark: Sea Mist 8.31:1) |
+| Slot | Sea Mist at 50% | `#1B3A45` | The pale slot that shows where a dragged card will land |
+| Rule | `#CDD8DB` Sea Mist | `#8AA4AD` | The underline under text links, which turns to ink on hover, the funnel's dotted leader lines, and the scrollbars of the dashboard's lists |
 | Backdrop | Midnight at 40% | Black at 60% | Behind dialogs |
 | Shadow | Midnight at 18% to 24% | Black at 50% to 60% | The dragged card, dialogs, pickers and chart tooltips |
 
-Nothing names a color outside this table. In particular, Ink is never used as a fill, because it turns pale in dark mode: the Won stage and the bars use Won fill, and the backdrop has its own token.
+Nothing names a color outside this table. In particular, Ink is never used as a fill, or as text on a bright fill, because it turns pale in dark mode: the Won stage and the bars use Won fill, text on bright fills uses On bright fill, and the backdrop has its own token.
 
 ### Stage, chip and chart colors
 
@@ -638,10 +641,10 @@ Numbers are always in JetBrains Mono, so columns of figures line up. Instrument 
 
 ### Charts
 
-- **Line chart:** a 2px Midnight line over a solid Sea Green area that runs to the panel's left, right and bottom edges. Won is Midnight, and the fill brings in the brand's primary color without losing the line. The money axis sits inside the panel on the right, and the month labels sit on the fill. The revenue figure sits at the top left on a backing in the panel color, so grid lines don't run through it. Dark mode keeps the Midnight line, because it always runs along the top of the Sea Green fill (6.4:1 against it). The current month's dot is Midnight with a ring in the panel color.
+- **Line chart:** a 2px Midnight line over a solid Sea Green area that runs to the panel's left, right and bottom edges. Won is Midnight, and the fill brings in the brand's primary color without losing the line. The money axis sits inside the panel on the right, and the month labels sit on the fill, so they're Midnight in both modes. The revenue figure sits at the top left on a backing in the panel color, so grid lines don't run through it. Dark mode keeps the Midnight line, because it always runs along the top of the Sea Green fill (6.4:1 against it). The current month's dot is Midnight with a ring in the panel color.
 - **Line's current month:** the last segment is dashed, so an unfinished month doesn't look like a fall in sales.
 - **Bar chart:** thin bars in Won fill with 4px rounded tops: Midnight in light mode, Sea Mist in dark. The current month is a softer shade of the same color, nearer the panel, labeled "so far".
-- **Sales funnel:** stacked segments narrowing from top to bottom, in stage colors, with 2px gaps and softly rounded corners. The top edge of each segment is as wide as the value that reached it, and the last segment tapers a little further so the shape ends in a neat spout. Each stage name sits inside its segment in the stage's text color. Its full value sits to the right in ink, joined by a dotted leader line. The percentage carried forward sits in a pill, in the Pill color, level with the join between two stages, because it describes the step between them. Build it with Recharts' `FunnelChart` and a custom `shape`.
+- **Sales funnel:** stacked segments narrowing from top to bottom, in stage colors, with 2px gaps and softly rounded corners. The top edge of each segment is as wide as the value that reached it, and the last segment tapers a little further so the shape ends in a neat spout. Each stage name sits inside its segment in the stage's text color. Its full value sits to the right in ink, joined by a dotted leader line in the Rule color. The percentage carried forward sits in a pill, in the Pill color, level with the join between two stages, because it describes the step between them. Build it with Recharts' `FunnelChart` and a custom `shape`.
 - **Pipeline band:** compact blocks, 76px tall, sized by value with 2px gaps. A small stage keeps a minimum width so its label still fits.
 - **All charts:** one axis per chart, so revenue and deal count are never on the same one. Faint horizontal grid lines only, in the Grid color. Direct labels on the current month only, which is usually the highest in the sample data. Text is in ink, never the series color. Each chart has a hover tooltip, on the panel color.
 - **Money on axes:** shortened with the currency, such as `$40k` and `$1.2M`.
