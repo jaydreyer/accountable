@@ -124,7 +124,7 @@ type BodyRowProps<T extends RowData> = Pick<Props<T>, "rowName" | "rowHref" | "o
 function BodyRow<T extends RowData>({ row, cells, rowName, rowHref, onEdit, onDelete }: BodyRowProps<T>) {
   const navigate = useNavigate();
   return (
-    <tr onClick={() => navigate(rowHref(row.original))} className="group h-11 cursor-pointer hover:bg-page">
+    <tr onClick={() => navigate(rowHref(row.original))} className="group h-11 cursor-pointer hover:bg-hover">
       {row.getAllCells().map((cell, index) => {
         const column = cells.get(cell.column.id)!;
         const shown = column.cell ? column.cell(row.original) : (column.value(row.original) ?? "");

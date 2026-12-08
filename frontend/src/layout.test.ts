@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { MODE_KEY } from "./lib/mode";
+
 const SOURCE = path.dirname(fileURLToPath(import.meta.url));
 
 function filesIn(folder: string): string[] {
@@ -43,5 +45,32 @@ describe("files that read data", () => {
         if (line.includes("new Date(")) expect(line, file).toMatch(allowed);
       }
     }
+  });
+});
+
+describe("colors", () => {
+  // styles.css holds every color, with a light and a dark value, so nothing else may name one.
+  const COLOR =
+    /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\b(?:text|bg|fill|stroke|border|ring|outline|decoration|shadow)-(?:white|black)\b/;
+
+  it("are only named in styles.css", () => {
+    for (const file of code(".")) {
+      expect(readFileSync(file, "utf8"), file).not.toMatch(COLOR);
+    }
+  });
+
+  // Text in charts sets its color through style, so a fill attribute is always a shape.
+  it("never use ink as a fill, because ink turns pale in dark mode", () => {
+    for (const file of code(".")) {
+      expect(readFileSync(file, "utf8"), file).not.toMatch(/\bbg-ink\b|fill="var\(--color-ink\)"/);
+    }
+  });
+});
+
+describe("the remembered mode", () => {
+  it("is read by index.html under the same key the app saves it under", () => {
+    const page = readFileSync(path.join(SOURCE, "..", "index.html"), "utf8");
+    const keys = [...page.matchAll(/localStorage\.getItem\("([^"]+)"\)/g)].map(([, key]) => key);
+    expect(keys).toEqual([MODE_KEY]);
   });
 });

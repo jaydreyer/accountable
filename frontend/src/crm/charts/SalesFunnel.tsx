@@ -60,7 +60,7 @@ function Segment({ index, stages, width, height }: SegmentProps) {
         x2={funnelWidth + 10}
         y1={centerY}
         y2={centerY}
-        stroke="var(--color-sea-mist)"
+        stroke="var(--color-rule)"
         strokeDasharray="2 4"
       />
       <text
@@ -78,7 +78,7 @@ function Segment({ index, stages, width, height }: SegmentProps) {
             width={PILL.width}
             height={PILL.height}
             rx={PILL.height / 2}
-            fill="var(--color-page)"
+            fill="var(--color-pill)"
           />
           <text
             x={width - PILL.width / 2}

@@ -584,6 +584,7 @@ Every color lives in `styles.css` as a token with a light value and a dark value
 | Pill | `#F0F4F5` | `#1B3A45` | The funnel's percentage pills (dark: Sea Mist 8.31:1) |
 | Slot | Sea Mist at 50% | `#1B3A45` | The pale slot that shows where a dragged card will land |
 | Rule | `#CDD8DB` Sea Mist | `#8AA4AD` | The underline under text links, which turns to ink on hover, the funnel's dotted leader lines, and the scrollbars of the dashboard's lists |
+| Label halo | None | `#000000` | The outline around the revenue chart's money labels |
 | Backdrop | Midnight at 40% | Black at 60% | Behind dialogs |
 | Shadow | Midnight at 18% to 24% | Black at 50% to 60% | The dragged card, dialogs, pickers and chart tooltips |
 
@@ -641,7 +642,7 @@ Numbers are always in JetBrains Mono, so columns of figures line up. Instrument 
 
 ### Charts
 
-- **Line chart:** a 2px Midnight line over a solid Sea Green area that runs to the panel's left, right and bottom edges. Won is Midnight, and the fill brings in the brand's primary color without losing the line. The money axis sits inside the panel on the right, and the month labels sit on the fill, so they're Midnight in both modes. The revenue figure sits at the top left on a backing in the panel color, so grid lines don't run through it. Dark mode keeps the Midnight line, because it always runs along the top of the Sea Green fill (6.4:1 against it). The current month's dot is Midnight with a ring in the panel color.
+- **Line chart:** a 2px Midnight line over a solid Sea Green area that runs to the panel's left, right and bottom edges. Won is Midnight, and the fill brings in the brand's primary color without losing the line. The money axis sits inside the panel on the right, and the month labels sit on the fill, so they're Midnight in both modes. The money labels can sit on the fill or above it, depending on the figures, so they're in ink with a thin outline in the Label halo color: none in light mode, and black in dark mode, which keeps Sea Mist readable on Sea Green. The revenue figure sits at the top left on a backing in the panel color, so grid lines don't run through it. Dark mode keeps the Midnight line, because it always runs along the top of the Sea Green fill (6.4:1 against it). The current month's dot is Midnight with a ring in the panel color.
 - **Line's current month:** the last segment is dashed, so an unfinished month doesn't look like a fall in sales.
 - **Bar chart:** thin bars in Won fill with 4px rounded tops: Midnight in light mode, Sea Mist in dark. The current month is a softer shade of the same color, nearer the panel, labeled "so far".
 - **Sales funnel:** stacked segments narrowing from top to bottom, in stage colors, with 2px gaps and softly rounded corners. The top edge of each segment is as wide as the value that reached it, and the last segment tapers a little further so the shape ends in a neat spout. Each stage name sits inside its segment in the stage's text color. Its full value sits to the right in ink, joined by a dotted leader line in the Rule color. The percentage carried forward sits in a pill, in the Pill color, level with the join between two stages, because it describes the step between them. Build it with Recharts' `FunnelChart` and a custom `shape`.

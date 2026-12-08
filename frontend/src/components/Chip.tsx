@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 
 const TONES = {
-  seaGreen: "bg-sea-green text-ink",
-  marigold: "bg-marigold text-ink",
-  coral: "bg-coral text-ink",
-  info: "bg-chip-info text-white",
-  midnight: "bg-ink text-sea-mist",
-  alert: "bg-chip-alert text-white",
+  seaGreen: "bg-sea-green text-on-bright",
+  marigold: "bg-marigold text-on-bright",
+  coral: "bg-coral text-on-bright",
+  info: "bg-chip-info text-on-strong",
+  won: "bg-won text-on-won",
+  alert: "bg-chip-alert text-on-strong",
   quiet: "bg-page text-muted",
 };
 

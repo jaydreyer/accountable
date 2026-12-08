@@ -2,6 +2,17 @@ The MVP is built and its automated tests pass. `docs/spec.md` describes the whol
 
 The docs are now organized for future changes: each change gets a folder `docs/changes/<branch name>/` with its own `intent.md` and `plan.md`, and updates `docs/spec.md` to describe the product once it's merged. `docs/STANDARDS.md` sets how code is written, and every review checks changes against it.
 
+## Dark mode
+
+Built on the `dark-mode` branch, following `docs/changes/dark-mode/plan.md`. All four phases are done:
+
+- **Phase 1, tokens:** every color now lives in `frontend/src/styles.css` as a token. Screenshots of 15 screens and states in light mode were compared pixel by pixel before and after, and all were identical.
+- **Phase 2, the switch:** the Dark mode button sits at the far right of the top bar. The choice is kept in the browser under `accountable-mode`, and a short script in `index.html` shows a remembered dark mode before the page first paints.
+- **Phase 3, every screen:** each screen, dialog, picker, message and chart was checked in dark mode at 1440 by 900 and 1280 by 720. An end-to-end test checks every piece of text on every screen for 4.5:1 contrast. The revenue chart's money labels get a thin black outline in dark mode, because they can sit on the Sea Green fill or on the black panel.
+- **Phase 4, finish:** screenshots of the dashboard and the pipeline in both modes are in `docs/changes/dark-mode/`.
+
+There's no flash of light mode under `npm run dev`: the first paint came at or after the dark colors arrived in every load measured.
+
 ## Build progress
 
 - **Phase 1, a shell that runs:** done.
