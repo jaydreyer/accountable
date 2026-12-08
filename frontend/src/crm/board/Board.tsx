@@ -15,6 +15,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -77,6 +78,26 @@ function measureColumn(list: HTMLDivElement, skipId: number): Slot[] {
   return slots;
 }
 
+/** The column's places, measured the first time the drag reaches it. */
+function measuredSlots(cache: Map<Stage, Slot[]>, stage: Stage, list: HTMLDivElement, dealId: number): Slot[] {
+  let measured = cache.get(stage);
+  if (!measured) {
+    measured = measureColumn(list, dealId);
+    cache.set(stage, measured);
+  }
+  return measured;
+}
+
+/** How far down the column's content the middle of this rectangle is. */
+function middleInList(list: HTMLDivElement, rect: { top: number; height: number }): number {
+  return rect.top + rect.height / 2 - list.getBoundingClientRect().top + list.scrollTop;
+}
+
+/** The deal after this one in its column, or null when it's last. */
+function nextDealId(column: Deal[], dealId: number): number | null {
+  return column[column.findIndex((deal) => deal.id === dealId) + 1]?.id ?? null;
+}
+
 /** A height in the column that drops a card at this place, well clear of any tie. */
 function heightOfPlace(slots: Slot[], place: number): number {
   const middle = (slot: Slot) => slot.top + slot.height / 2;
@@ -129,8 +150,11 @@ function Columns({
   // which took 160ms at 500 deals.
   const [armedId, setArmedId] = useState<number | null>(null);
   const { listeners, setNodeRef } = useDraggable({ id: armedId ?? NO_DEAL, disabled: armedId === null });
+  // Read after arming, once the draggable has re-rendered with the card's id.
   const listenersRef = useRef(listeners);
-  listenersRef.current = listeners;
+  useLayoutEffect(() => {
+    listenersRef.current = listeners;
+  });
 
   function arm(target: EventTarget): boolean {
     const card = (target as HTMLElement).closest<HTMLElement>("[data-deal-id]");
@@ -149,7 +173,9 @@ function Columns({
   }
 
   return (
+    // Catches events bubbling up from the cards, so it has no role of its own.
     <div
+      role="presentation"
       onPointerDown={handlePointerDown}
       onKeyDown={handleKeyDown}
       data-dragging={draggingId !== null}
@@ -198,7 +224,9 @@ export function Board({ deals, today, onMove, onAdd }: Props) {
   }, []);
 
   const columnsRef = useRef(columns);
-  columnsRef.current = columns;
+  useLayoutEffect(() => {
+    columnsRef.current = columns;
+  });
 
   /**
    * Up and down step between the places in a column, rather than by a fixed
@@ -219,29 +247,16 @@ export function Board({ deals, today, onMove, onAdd }: Props) {
     event.preventDefault();
 
     const dealId = active as number;
-    const start = STAGES.find((stage) => columnsRef.current[stage].some((deal) => deal.id === dealId));
-    const stage = dropRef.current?.stage ?? start;
+    const current = dropRef.current;
+    const stage = current?.stage ?? STAGES.find((each) => columnsRef.current[each].some((deal) => deal.id === dealId));
     const list = stage ? lists.current.get(stage) : undefined;
     if (!stage || !list) return undefined;
 
-    let measured = slots.current.get(stage);
-    if (!measured) {
-      measured = measureColumn(list, dealId);
-      slots.current.set(stage, measured);
-    }
-
-    const current = dropRef.current;
-    const nextId = () => {
-      const column = columnsRef.current[stage];
-      return column[column.findIndex((deal) => deal.id === dealId) + 1]?.id ?? null;
-    };
-    const beforeId = current ? current.beforeId : nextId();
+    const measured = measuredSlots(slots.current, stage, list, dealId);
+    const beforeId = current ? current.beforeId : nextDealId(columnsRef.current[stage], dealId);
     const place = beforeId === null ? measured.length : measured.findIndex((slot) => slot.id === beforeId);
     const target = Math.max(0, Math.min(measured.length, place + (event.code === "ArrowDown" ? 1 : -1)));
-
-    const middle = collisionRect.top + collisionRect.height / 2;
-    const now = middle - list.getBoundingClientRect().top + list.scrollTop;
-    return { x, y: y + heightOfPlace(measured, target) - now };
+    return { x, y: y + heightOfPlace(measured, target) - middleInList(list, collisionRect) };
   }, []);
 
   const sensors = useSensors(
@@ -273,13 +288,8 @@ export function Board({ deals, today, onMove, onAdd }: Props) {
     if (!over || !list || !rect) return null;
     setStep(rect.height + CARD_GAP);
     const stage = over.id as Stage;
-    let measured = slots.current.get(stage);
-    if (!measured) {
-      measured = measureColumn(list, active.id as number);
-      slots.current.set(stage, measured);
-    }
-    const y = rect.top + rect.height / 2 - list.getBoundingClientRect().top + list.scrollTop;
-    return { stage, ...dropPoint(measured, y) };
+    const measured = measuredSlots(slots.current, stage, list, active.id as number);
+    return { stage, ...dropPoint(measured, middleInList(list, rect)) };
   }
 
   function handleDragMove(event: DragMoveEvent) {
@@ -307,9 +317,7 @@ export function Board({ deals, today, onMove, onAdd }: Props) {
     const deal = deals.find((item) => item.id === dealId);
     if (!target || !deal) return finish();
 
-    const column = columns[deal.stage];
-    const next = column[column.findIndex((item) => item.id === dealId) + 1]?.id ?? null;
-    if (deal.stage === target.stage && next === target.beforeId) return finish();
+    if (deal.stage === target.stage && nextDealId(columns[deal.stage], dealId) === target.beforeId) return finish();
 
     // The gap stays open until the new order arrives, a tick later. Closing it now
     // would show the card back in its old place for a frame.
@@ -318,7 +326,9 @@ export function Board({ deals, today, onMove, onAdd }: Props) {
     setLandedId(dealId);
   }
 
-  useLayoutEffect(settle, [deals]);
+  // The new order has arrived, so the gap the card left can close.
+  const settleOnNewOrder = useEffectEvent(settle);
+  useLayoutEffect(() => settleOnNewOrder(), [deals]);
 
   useEffect(() => {
     if (landedId === null) return;
@@ -335,11 +345,15 @@ export function Board({ deals, today, onMove, onAdd }: Props) {
       autoScroll={AUTO_SCROLL}
       onDragStart={handleDragStart}
       onDragMove={handleDragMove}
+      // A move reports the column the card was over before it moved, so a jump to
+      // another column, as an arrow key makes, needs this to bring the gap with it.
+      onDragOver={handleDragMove}
       onDragEnd={handleDragEnd}
       onDragCancel={finish}
     >
       <p id="board-instructions" className="sr-only">
-        Press Space to pick up a deal, use the arrow keys to move it, and press Space to drop it. Press Enter to open it.
+        Press Space to pick up a deal, use the arrow keys to move it, and press Space to drop it. Press Enter to open
+        it.
       </p>
       <Columns
         columns={columns}
@@ -353,9 +367,7 @@ export function Board({ deals, today, onMove, onAdd }: Props) {
         onAdd={onAdd}
         listRef={listRef}
       />
-      <DragOverlay dropAnimation={null}>
-        {activeDeal && <DealCardLifted deal={activeDeal} today={today} />}
-      </DragOverlay>
+      <DragOverlay dropAnimation={null}>{activeDeal && <DealCardLifted deal={activeDeal} today={today} />}</DragOverlay>
     </DndContext>
   );
 }

@@ -16,10 +16,25 @@ Only read the current change's folder: the one named after the branch you're on.
 
 Update `docs/STATUS.md` when you finish a piece of work
 
+## Checks
+
+Run `npm run check` from the project root before calling any work finished, and fix failures until it passes. Fix the code, never the rule: no disabling comments, ignores or config changes to get a check to pass. If a rule doesn't suit this project, ask the project owner first.
+
+It runs, and fails if any of them fails:
+
+- Prettier and ESLint on `frontend/` (typescript-eslint, React Hooks and jsx-a11y recommended rules)
+- ruff format and ruff check on the backend
+- a cyclomatic complexity of at most 15 per function (ESLint's `complexity`, ruff's C901)
+- tsc on the frontend and ty on the backend
+- gitleaks on the files and the git history (the git-ignored `.env` is allowed)
+- `npm test`, where the backend and frontend unit tests must each cover at least 80%
+
+`npm run check:quick` runs the same without the end-to-end tests, for a quick check while working. `npm run format` fixes the formatting. gitleaks must be installed (`brew install gitleaks` on a Mac).
+
 ## Testing
 
-Run `npm test` from the project root before calling any work finished, and fix failures until it passes.
+`npm test` runs the type check, the backend unit tests (pytest), the frontend unit tests (Vitest) and the end-to-end tests (Playwright), ends with a summary, and exits with an error if any of them failed. It takes about two minutes on 10 cores, and uses its own temporary databases. It picks the number of end-to-end workers from the machine's cores and memory. `ACCOUNTABLE_TEST_WORKERS=2 npm test` sets it by hand.
 
-It runs the type check, the backend unit tests (pytest), the frontend unit tests (Vitest) and the end-to-end tests (Playwright), ends with a summary, and exits with an error if any of them failed. It takes about two minutes on 10 cores, and uses its own temporary databases. It picks the number of end-to-end workers from the machine's cores and memory. `ACCOUNTABLE_TEST_WORKERS=2 npm test` sets it by hand.
+Pytest and Playwright refuse to start on their own, because `npm test` is what sets up those databases. `npm test -- --quick` leaves out the end-to-end and speed tests.
 
-Pytest and Playwright refuse to start on their own, because `npm test` is what sets up those databases.
+The `typescript` package is TypeScript 6, because typescript-eslint doesn't support 7 yet. The type check uses TypeScript 7, installed as `typescript7`.

@@ -187,5 +187,3 @@ def test_usual_probabilities_are_the_intents():
         "won": 100,
         "lost": 0,
     }
-
-

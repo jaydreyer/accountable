@@ -28,7 +28,7 @@ def add_activity(body: schemas.ActivityCreate, now: datetime = Depends(db.utc_no
             chosen = values[field]
             if chosen is not None and conn.scalar(select(table.c.id).where(table.c.id == chosen)) is None:
                 raise schemas.FieldError({field: "That record no longer exists"})
-        new_id = conn.execute(insert(activities).values(**values)).inserted_primary_key[0]
+        new_id = conn.execute(insert(activities).values(**values).returning(activities.c.id)).scalar_one()
         return _get(conn, new_id)._mapping
 
 

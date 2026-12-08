@@ -182,7 +182,10 @@ def test_only_example_addresses(seeded):
 def test_the_same_content_each_time(database):
     def snapshot(conn):
         return (
-            [tuple(row) for row in conn.execute(select(deals.c.name, deals.c.stage, deals.c.value, deals.c.close_date))],
+            [
+                tuple(row)
+                for row in conn.execute(select(deals.c.name, deals.c.stage, deals.c.value, deals.c.close_date))
+            ],
             [tuple(row) for row in conn.execute(select(contacts.c.name, contacts.c.email))],
             [tuple(row) for row in conn.execute(select(activities.c.type, activities.c.description))],
         )

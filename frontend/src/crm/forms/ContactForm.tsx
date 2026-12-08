@@ -17,10 +17,15 @@ import { useCloseIfUnreadable } from "./useCloseIfUnreadable";
 
 const STATUSES: Status[] = ["lead", "qualified", "customer"];
 
+/** A contact saved without an organization can stay that way. New ones need one. */
+function organizationBlankAllowed(record?: Contact) {
+  return record !== undefined && record.organization_id === null;
+}
+
 function contactSchema(record?: Contact) {
   return z.object({
     name: z.string().trim().min(1, "Enter a name"),
-    organization_id: link(record !== undefined && record.organization_id === null, "Choose an organization"),
+    organization_id: link(organizationBlankAllowed(record), "Choose an organization"),
     email: z
       .string()
       .trim()
@@ -41,7 +46,31 @@ type Props = {
   onSaved?: (saved: ContactDetail) => void;
 };
 
-export function ContactForm({ record, defaultName, defaultOrganizationId, onClose, onSaved }: Props) {
+function defaultValues({ record, defaultName, defaultOrganizationId }: Props): Values {
+  return {
+    name: record?.name ?? defaultName ?? "",
+    organization_id: record ? record.organization_id : (defaultOrganizationId ?? null),
+    email: record?.email ?? "",
+    phone: record?.phone ?? "",
+    job_title: record?.job_title ?? "",
+    status: record?.status ?? "lead",
+  };
+}
+
+/** What the backend expects, with blanks sent as null. */
+function toSaved(values: Values) {
+  return {
+    name: values.name,
+    organization_id: values.organization_id,
+    email: values.email || null,
+    phone: values.phone || null,
+    job_title: values.job_title || null,
+    status: values.status,
+  };
+}
+
+export function ContactForm(props: Props) {
+  const { record, onClose, onSaved } = props;
   const organizations = useOrganizations();
   useCloseIfUnreadable([organizations], onClose);
   const save = useSaveContact(record?.id);
@@ -58,17 +87,9 @@ export function ContactForm({ record, defaultName, defaultOrganizationId, onClos
     formState: { errors },
   } = useForm<Values>({
     resolver: zodResolver(contactSchema(record)),
-    defaultValues: {
-      name: record?.name ?? defaultName ?? "",
-      organization_id: record ? record.organization_id : (defaultOrganizationId ?? null),
-      email: record?.email ?? "",
-      phone: record?.phone ?? "",
-      job_title: record?.job_title ?? "",
-      status: record?.status ?? "lead",
-    },
+    defaultValues: defaultValues(props),
   });
 
-  const organizationBlankAllowed = record !== undefined && record.organization_id === null;
   const organizationOptions = organizations.data;
 
   // Until the list arrives, its picker would look like an empty list.
@@ -76,14 +97,7 @@ export function ContactForm({ record, defaultName, defaultOrganizationId, onClos
 
   async function submit(values: Values) {
     try {
-      const saved = await save.mutateAsync({
-        name: values.name,
-        organization_id: values.organization_id,
-        email: values.email || null,
-        phone: values.phone || null,
-        job_title: values.job_title || null,
-        status: values.status,
-      });
+      const saved = await save.mutateAsync(toSaved(values));
       toast.success("Contact saved.");
       onSaved?.(saved);
       onClose();
@@ -114,7 +128,7 @@ export function ContactForm({ record, defaultName, defaultOrganizationId, onClos
               noun="organization"
               value={field.value}
               options={organizationOptions}
-              placeholder={organizationBlankAllowed ? "None" : "Choose an organization"}
+              placeholder={organizationBlankAllowed(record) ? "None" : "Choose an organization"}
               invalid={!!errors.organization_id}
               onChange={(id) => {
                 field.onChange(id);

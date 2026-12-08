@@ -1,0 +1,8 @@
+# gitleaks's own rules, plus one exception: .env holds local secrets on purpose and
+# is git-ignored, so it never reaches the repo.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The git-ignored .env file"
+paths = ['''(^|/)\.env$''']

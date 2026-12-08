@@ -252,6 +252,22 @@ test.describe("cards slide apart while one is dragged", () => {
     await expect.poll(() => cardOrder(page, "proposal")).toEqual(["B", "A", "C"]);
   });
 
+  test("the keyboard brings the gap into the next column on the same key press", async ({ page, request }) => {
+    const links = await threeInProposal(request);
+    await addDeal(request, "Keyed", { ...links, stage: "qualified" });
+    await page.goto("/pipeline");
+    await expect(card(page, "A")).toBeVisible();
+
+    await card(page, "Keyed").focus();
+    await pressKeys(page, "Space", "ArrowRight");
+
+    await expect(column(page, "proposal").getByTestId("drop-gap")).toBeVisible();
+    await expect(column(page, "qualified").getByTestId("drop-gap")).toHaveCount(0);
+
+    await pressKeys(page, "Space");
+    await expect(column(page, "proposal").locator('[data-deal="Keyed"]')).toBeVisible();
+  });
+
   test("with reduced motion set, they move without sliding", async ({ page, request }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await threeInProposal(request);

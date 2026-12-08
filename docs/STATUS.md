@@ -99,6 +99,21 @@ Both still open:
 
 `npm test` now runs 1,368 tests.
 
+## Checks on the code
+
+`npm run check` runs Prettier and ESLint on the frontend, ruff format and ruff check on the backend, a complexity limit of 15 per function on both, tsc and ty, gitleaks on the files and the history, and then `npm test`, which now fails if either side's unit tests cover less than 80%. `npm run check:quick` leaves out the end-to-end tests, and `npm run format` fixes the formatting.
+
+The first run found 17 ESLint problems, 71 ty diagnostics, 1 ruff finding and 56% frontend unit test coverage. All are fixed in the code, with no rule weakened:
+
+- The six functions over the complexity limit were split up, the largest being the deal form at 42.
+- The frontend now uses React Hook Form's `useWatch`, sets the board's refs in layout effects, and gives the record picker's combobox its required ARIA attributes.
+- The backend's edit bodies are honestly optional, the routers return the models they declare, and inserts read back their id with `RETURNING`.
+- New unit tests cover the pages, the board and the charts. Frontend coverage is now about 98% of statements and 95% of branches, and the backend's about 99%. `npm test` runs 1,518 tests.
+
+`typescript` is now TypeScript 6, because typescript-eslint doesn't support 7. The type check uses TypeScript 7, installed as `typescript7`. ESLint stays on version 9, because the accessibility plugin doesn't support 10 yet.
+
+One bug turned up, and it was there before these checks: when a card moved into another column with the arrow keys (P9), the gap showing where it would land stayed one key press behind. The card still dropped in the right place. The board only updated the gap on dnd-kit's `onDragMove`, which reports the column the card was over before the move. Fixed: the board also updates the gap on `onDragOver`, which dnd-kit sends as soon as the card is over a new column. A unit test and an end-to-end test both fail without the fix, and it was checked by hand in Chrome.
+
 ## Running Accountable
 
 This runs on your own computer, and nothing you enter leaves it.
