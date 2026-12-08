@@ -122,7 +122,12 @@ One bug turned up, and it was there before these checks: when a card moved into 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs one job, `check`, on every push to any branch. It installs gitleaks and scans the files and the whole history first, so a leaked secret fails the run before anything else is installed. Then it installs Node 24 and the latest uv and runs `npm run check`, with the end-to-end tests in the Google Chrome already on GitHub's runner, on 2 workers, because the runner's cores and memory would otherwise give 1. It uses no secrets. If the run fails, it uploads `playwright-report/` as an artifact: on CI, `playwright.config.ts` adds an HTML report for each project there, because `npm test` deletes its temporary folder, failure screenshots included, when it ends. Locally nothing changes. The workflow hasn't run on GitHub yet.
+`.github/workflows/ci.yml` runs one job, `check`, on every push to any branch. It installs gitleaks and scans the files and the whole history first, so a leaked secret fails the run before anything else is installed. Then it installs Node 24 and the latest uv and runs `npm run check`, with the end-to-end tests in the Google Chrome already on GitHub's runner, on 2 workers, because the runner's cores and memory would otherwise give 1. It uses no secrets. If the run fails, it uploads `playwright-report/` as an artifact: on CI, `playwright.config.ts` adds an HTML report for each project there, because `npm test` deletes its temporary folder, failure screenshots included, when it ends. Locally nothing changes.
+
+The first CI runs turned up two problems, both fixed:
+
+- **A unit test ran out of time.** "can be read to the end however long it is" in `Timeline.test.tsx` reads ten pages, which took over Vitest's 5s default on the runner. That test alone now has 20s.
+- **Dragging the last card of a column could scroll it a few pixels.** While a card was dragged, its hidden place slid down with the cards it passed, past the end of a column that fit, so the column had room to scroll. With the pointer still in the bottom 20% of the column, auto-scroll moved it 4 to 9px. That made "within a column, only the cards it passes move" fail about one run in twenty on a Mac under load, and on CI. Now the dragged card's hidden place never moves. A new end-to-end test checks that the column can't scroll, and fails every time without the fix.
 
 ## Running Accountable
 

@@ -59,8 +59,13 @@ export function columns(deals: Deal[]): Record<Stage, Deal[]> {
  * draggedIndex is -1 if the dragged card started in another column. place is
  * where it would land, counting the column without it, or null if it isn't over
  * this column.
+ *
+ * The dragged card itself stays put: it's hidden while the pointer carries a copy,
+ * and moving it could push it past the end of a column that fits, giving the column
+ * room to scroll that isn't really there.
  */
 export function slideSteps(index: number, draggedIndex: number, place: number | null): number {
+  if (index === draggedIndex) return 0;
   const withoutDragged = draggedIndex !== -1 && index > draggedIndex ? index - 1 : index;
   const wanted = place !== null && withoutDragged >= place ? withoutDragged + 1 : withoutDragged;
   return wanted - index;

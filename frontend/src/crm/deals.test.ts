@@ -121,6 +121,12 @@ describe("slideSteps", () => {
     expect(steps(4, 0, 2)).toEqual(["dragged", -1, -1, 0]);
     expect(steps(4, 0, 3)).toEqual(["dragged", -1, -1, -1]);
   });
+
+  it("never moves the dragged card itself, wherever it's going", () => {
+    for (const place of [null, 0, 1, 2, 3]) {
+      expect([0, 1, 2, 3].map((dragged) => slideSteps(dragged, dragged, place))).toEqual([0, 0, 0, 0]);
+    }
+  });
 });
 
 describe("applyMove", () => {

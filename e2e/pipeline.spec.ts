@@ -203,6 +203,25 @@ test.describe("cards slide apart while one is dragged", () => {
     await page.mouse.up();
   });
 
+  test("dragging a column's last card up gives a column that fits no room to scroll", async ({ page, request }) => {
+    const links = await threeInProposal(request);
+    await addDeal(request, "Bottom", { ...links, stage: "proposal" });
+    await page.goto("/pipeline");
+    await expect(card(page, "A")).toBeVisible();
+    const list = page.getByTestId("cards-proposal");
+    const overflow = () => list.evaluate((element) => element.scrollHeight - element.clientHeight);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+
+    const box = (await card(page, "A").boundingBox())!;
+    await holdOver(page, "C", { x: box.x + box.width / 2, y: box.y + 4 });
+
+    await expect(page.getByTestId("drop-gap")).toBeVisible();
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  });
+
   test("a dropped card goes straight to its new place, with no frame back in its old one", async ({ page, request }) => {
     const links = await threeInProposal(request);
     await addDeal(request, "Lander", links);
