@@ -49,6 +49,9 @@ jobs:
       # The end-to-end tests use the Google Chrome already on GitHub's runner.
       - name: npm run check
         run: npm run check
+        env:
+          # The runner's 4 cores and 16 GB come out at 1 worker, which takes about 7 minutes.
+          ACCOUNTABLE_TEST_WORKERS: 2
 
       - name: Upload the Playwright report
         if: failure()

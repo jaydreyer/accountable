@@ -122,7 +122,7 @@ One bug turned up, and it was there before these checks: when a card moved into 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs one job, `check`, on every push to any branch. It installs gitleaks and scans the files and the whole history first, so a leaked secret fails the run before anything else is installed. Then it installs Node 24 and the latest uv and runs `npm run check`, with the end-to-end tests in the Google Chrome already on GitHub's runner. It uses no secrets. If the run fails, it uploads `playwright-report/` as an artifact: on CI, `playwright.config.ts` adds an HTML report for each project there, because `npm test` deletes its temporary folder, failure screenshots included, when it ends. Locally nothing changes. The workflow hasn't run on GitHub yet.
+`.github/workflows/ci.yml` runs one job, `check`, on every push to any branch. It installs gitleaks and scans the files and the whole history first, so a leaked secret fails the run before anything else is installed. Then it installs Node 24 and the latest uv and runs `npm run check`, with the end-to-end tests in the Google Chrome already on GitHub's runner, on 2 workers, because the runner's cores and memory would otherwise give 1. It uses no secrets. If the run fails, it uploads `playwright-report/` as an artifact: on CI, `playwright.config.ts` adds an HTML report for each project there, because `npm test` deletes its temporary folder, failure screenshots included, when it ends. Locally nothing changes. The workflow hasn't run on GitHub yet.
 
 ## Running Accountable
 
