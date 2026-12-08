@@ -139,7 +139,8 @@ describe("the timeline", () => {
     expect(Math.max(...limits)).toBe(50);
   });
 
-  it("can be read to the end however long it is", async () => {
+  // Ten pages, each redrawing the whole list: about 2s here, but over the 5s default on GitHub's runner.
+  it("can be read to the end however long it is", { timeout: 20_000 }, async () => {
     const total = 525;
     const routes: Record<string, TimelineReply> = {};
     for (let offset = 0; offset < total; offset += 50) {
