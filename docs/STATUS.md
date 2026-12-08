@@ -120,6 +120,10 @@ One bug turned up, and it was there before these checks: when a card moved into 
 - **Claude Code, when a turn ends** (`.claude/hooks/check-on-stop.mjs`): runs `npm run check:quick`, and if it fails, keeps the agent working with the output. It blocks only once a turn, so a failure the agent can't fix doesn't loop.
 - **Claude Code, before an edit** (`.claude/hooks/protect-env.mjs`): blocks the file tools from changing `.env` or `.env.*` (except `.env.example`), and blocks shell commands that write to one: a redirect into it, a command that changes files (`cp`, `mv`, `rm`, `tee`, `sed -i` and the like) naming it, or an inline script (`python -c`, `node -e` and the like) naming it. A command that only mentions `.env`, such as a commit message or a `grep`, is allowed.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs one job, `check`, on every push to any branch. It installs gitleaks and scans the files and the whole history first, so a leaked secret fails the run before anything else is installed. Then it installs Node 24 and the latest uv and runs `npm run check`, with the end-to-end tests in the Google Chrome already on GitHub's runner. It uses no secrets. If the run fails, it uploads `playwright-report/` as an artifact: on CI, `playwright.config.ts` adds an HTML report for each project there, because `npm test` deletes its temporary folder, failure screenshots included, when it ends. Locally nothing changes. The workflow hasn't run on GitHub yet.
+
 ## Running Accountable
 
 This runs on your own computer, and nothing you enter leaves it.
