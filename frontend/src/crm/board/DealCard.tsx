@@ -96,7 +96,7 @@ export const DealCard = memo(function DealCard({ deal, today, dragging, landed, 
 export function DealCardLifted({ deal, today }: { deal: Deal; today: string }) {
   const late = isLate(deal, today);
   return (
-    <div className={`${CARD_CLASS} ${background(late)} cursor-grabbing shadow-drag`}>
+    <div className={`${CARD_CLASS} ${background(late)} cursor-grabbing shadow-(--shadow-drag)`}>
       <CardContent deal={deal} late={late} />
     </div>
   );

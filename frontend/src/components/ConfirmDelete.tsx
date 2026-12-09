@@ -33,7 +33,7 @@ export function ConfirmDelete({ title, message, checkFailed, confirmLabel, pendi
     <AlertDialog.Root open onOpenChange={(open) => !open && onClose()}>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-40 grid animate-fade-in place-items-center bg-backdrop p-6">
-          <AlertDialog.Content className="w-full max-w-[460px] rounded-panel bg-panel p-6 shadow-dialog">
+          <AlertDialog.Content className="w-full max-w-[460px] rounded-panel bg-panel p-6 shadow-(--shadow-dialog)">
             <AlertDialog.Title className="line-clamp-2 text-[20px] leading-7 font-semibold break-words">
               {title}
             </AlertDialog.Title>

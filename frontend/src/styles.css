@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
 /*
- * Every color in the app, from the spec's color tokens. These are the light
- * values. The dark values are below, under [data-theme="dark"], and nothing
- * outside this file names a color.
+ * Every color and shadow in the app, from the spec's color tokens. These are the
+ * light values. The dark values are below, under [data-theme="dark"], and nothing
+ * outside this file names a color. Components use the shadows as shadow-(--shadow-…),
+ * because Tailwind copies a plain shadow-… utility's light value into the class,
+ * where the dark value would never reach it.
  */
 @theme {
   --color-page: #f0f4f5;

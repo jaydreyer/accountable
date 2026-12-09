@@ -11,6 +11,8 @@ Built on the `dark-mode` branch, following `docs/changes/dark-mode/plan.md`. All
 - **Phase 3, every screen:** each screen, dialog, picker, message and chart was checked in dark mode at 1440 by 900 and 1280 by 720. An end-to-end test checks every piece of text on every screen for 4.5:1 contrast. The revenue chart's money labels get a thin black outline in dark mode, because they can sit on the Sea Green fill or on the black panel.
 - **Phase 4, finish:** screenshots of the dashboard and the pipeline in both modes are in `docs/changes/dark-mode/`.
 
+The review found that dark mode's shadows never applied, because Tailwind copied the light shadow into each `shadow-…` class. Components now read the shadow tokens directly, and the dark-mode dialog test checks the shadows of the deal form, the picker and the delete dialog.
+
 There's no flash of light mode under `npm run dev`: the first paint came at or after the dark colors arrived in every load measured.
 
 ## Build progress

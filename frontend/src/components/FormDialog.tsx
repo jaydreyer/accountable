@@ -36,7 +36,7 @@ export function FormDialog({ title, submitLabel, pending, onClose, onSubmit, chi
         <Dialog.Overlay className="fixed inset-0 z-40 grid animate-fade-in place-items-center overflow-y-auto bg-backdrop p-6">
           <Dialog.Content
             aria-describedby={undefined}
-            className="w-full max-w-[520px] rounded-panel bg-panel p-6 shadow-dialog"
+            className="w-full max-w-[520px] rounded-panel bg-panel p-6 shadow-(--shadow-dialog)"
           >
             <Dialog.Title className="text-[20px] leading-7 font-semibold">{title}</Dialog.Title>
             <form noValidate onSubmit={submit} className="mt-4 flex flex-col gap-3.5">
