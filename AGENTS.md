@@ -30,7 +30,7 @@ It runs, and fails if any of them fails:
 - gitleaks on the files and the git history (the git-ignored `.env` is allowed)
 - `npm test`, where the backend and frontend unit tests must each cover at least 80%
 
-`npm run check:quick` runs the same without the end-to-end tests, for a quick check while working. `npm run format` fixes the formatting. gitleaks must be installed (`brew install gitleaks` on a Mac).
+`npm run check:quick` runs the same without the end-to-end tests, for a quick check while working. CI (`.github/workflows/ci.yml`) runs `npm run check:quick` on every push, so `npm run check` on your own computer is the only run of the end-to-end tests: run it before every merge. `npm run format` fixes the formatting. gitleaks must be installed (`brew install gitleaks` on a Mac).
 
 ## Testing
 

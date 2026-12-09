@@ -46,18 +46,6 @@ jobs:
       - name: Install packages
         run: npm ci --no-audit --no-fund
 
-      # The end-to-end tests use the Google Chrome already on GitHub's runner.
-      - name: npm run check
-        run: npm run check
-        env:
-          # The runner's 4 cores and 16 GB come out at 1 worker, which takes about 7 minutes.
-          ACCOUNTABLE_TEST_WORKERS: 2
-
-      - name: Upload the Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: playwright-report/
-          if-no-files-found: ignore
-          retention-days: 14
+      # The end-to-end and speed tests run only on a developer's computer, with npm run check.
+      - name: npm run check:quick
+        run: npm run check:quick

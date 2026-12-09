@@ -18,23 +18,6 @@ if (!fromData.startsWith("..") && !path.isAbsolute(fromData)) {
   throw new Error(`Refusing to run against ${database}: that's where real data lives.`);
 }
 
-// On CI, an HTML report per project in playwright-report/, for the workflow to upload when
-// a run fails. scripts/test.mjs deletes its temporary folder, screenshots included, at the
-// end, and the report keeps its own copies of them.
-const report = process.env.ACCOUNTABLE_E2E_REPORT;
-const htmlReport =
-  process.env.CI && report
-    ? [
-        [
-          "html",
-          {
-            open: "never",
-            outputFolder: path.join(root, "playwright-report", path.basename(report, ".json")),
-          },
-        ] as const,
-      ]
-    : [];
-
 export default defineConfig({
   testDir: "e2e",
   testMatch: "*.spec.ts",
@@ -43,7 +26,7 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   timeout: 30_000,
-  reporter: [["list"], ["json", { outputFile: report }], ...htmlReport],
+  reporter: [["list"], ["json", { outputFile: process.env.ACCOUNTABLE_E2E_REPORT }]],
   outputDir: path.join(path.dirname(database), "playwright-results"),
   projects: [
     { name: "main", testIgnore: "stress.spec.ts" },

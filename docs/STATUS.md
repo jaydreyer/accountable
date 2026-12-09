@@ -1,4 +1,4 @@
-The MVP is built and its automated tests pass. `docs/spec.md` describes the whole product as it stands today, and `docs/TECH_STACK.md` has the stack. The MVP's intent and the build plan that was followed are in `docs/changes/mvp/`. Stage 6 is complete.
+The MVP is built and its automated tests pass. `docs/spec.md` describes the whole product as it stands today, and `docs/TECH_STACK.md` has the stack. The MVP's intent and the build plan that was followed are in `docs/changes/mvp/`. Stage 6 is complete. `npm test` runs 1,597 tests as of 2026-12-08, and the counts further down are what it ran at each earlier step.
 
 The docs are now organized for future changes: each change gets a folder `docs/changes/<branch name>/` with its own `intent.md` and `plan.md`, and updates `docs/spec.md` to describe the product once it's merged. `docs/STANDARDS.md` sets how code is written, and every review checks changes against it.
 
@@ -92,7 +92,7 @@ Three smaller points from the same review are fixed too:
 - **A card moved above itself:** an API call that moved a card across columns with itself as the place left it unplaced, tied with another card. It now goes to the end. The app can't send this.
 - **The spec's file tree** now lists `test-plan.mjs`, `test-report.mjs` and `test-servers.mjs`.
 
-`npm test` now runs 1,352 tests.
+That brought `npm test` to 1,352 tests.
 
 ## Third review
 
@@ -108,7 +108,7 @@ A third review of the `mvp` branch against `main` using `docs/REVIEW.md` found t
 1. **Clear search also clears the filter:** with a status or stage filter on, it drops the filter as well as the search. Resolved: T7 in the spec now says so.
 2. **SQLite handling outside `db.py`:** `crm/timeline.py` works around SQLite returning union columns as text, and the plan keeps SQLite-specific code in `db.py`. Still open, and harmless today.
 
-`npm test` now runs 1,368 tests.
+That brought `npm test` to 1,368 tests.
 
 ## Checks on the code
 
@@ -119,7 +119,7 @@ The first run found 17 ESLint problems, 71 ty diagnostics, 1 ruff finding and 56
 - The six functions over the complexity limit were split up, the largest being the deal form at 42.
 - The frontend now uses React Hook Form's `useWatch`, sets the board's refs in layout effects, and gives the record picker's combobox its required ARIA attributes.
 - The backend's edit bodies are honestly optional, the routers return the models they declare, and inserts read back their id with `RETURNING`.
-- New unit tests cover the pages, the board and the charts. Frontend coverage is now about 98% of statements and 95% of branches, and the backend's about 99%. `npm test` runs 1,518 tests.
+- New unit tests cover the pages, the board and the charts. Frontend coverage is now about 98% of statements and 95% of branches, and the backend's about 99%. That brought `npm test` to 1,518 tests.
 
 `typescript` is now TypeScript 6, because typescript-eslint doesn't support 7. The type check uses TypeScript 7, installed as `typescript7`. ESLint stays on version 9, because the accessibility plugin doesn't support 10 yet.
 
@@ -133,7 +133,7 @@ One bug turned up, and it was there before these checks: when a card moved into 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs one job, `check`, on every push to any branch. It installs gitleaks and scans the files and the whole history first, so a leaked secret fails the run before anything else is installed. Then it installs Node 24 and the latest uv and runs `npm run check`, with the end-to-end tests in the Google Chrome already on GitHub's runner, on 2 workers, because the runner's cores and memory would otherwise give 1. It uses no secrets. If the run fails, it uploads `playwright-report/` as an artifact: on CI, `playwright.config.ts` adds an HTML report for each project there, because `npm test` deletes its temporary folder, failure screenshots included, when it ends. Locally nothing changes.
+`.github/workflows/ci.yml` runs one job, `check`, on every push to any branch. It installs gitleaks and scans the files and the whole history first, so a leaked secret fails the run before anything else is installed. Then it installs Node 24 and the latest uv and runs `npm run check:quick`: every check except the end-to-end and speed tests, which took most of each 15-minute run. It uses no secrets. The end-to-end tests now run only on a developer's computer, with `npm run check`, so run it before every merge.
 
 The first CI runs turned up two problems, both fixed:
 
