@@ -1,15 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import {
-  addActivity,
-  addLinkedDeal,
-  card,
-  column,
-  dropAtEnd,
-  isoDay,
-  resetToSampleData,
-} from "./helpers";
+import { addActivity, addLinkedDeal, card, column, dropAtEnd, isoDay, resetToSampleData } from "./helpers";
 
 test.beforeAll(resetToSampleData);
 
@@ -20,8 +12,7 @@ const SIZES = [
 ];
 
 async function recordPaths(page: Page) {
-  const get = async (route: string) =>
-    (await (await page.request.get(`/api${route}`)).json())[0].id;
+  const get = async (route: string) => (await (await page.request.get(`/api${route}`)).json())[0].id;
   return [
     `/organizations/${await get("/organizations")}`,
     `/contacts/${await get("/contacts")}`,
@@ -30,16 +21,12 @@ async function recordPaths(page: Page) {
 }
 
 for (const size of SIZES) {
-  test(`no screen scrolls sideways at ${size.width} by ${size.height}`, async ({
-    page,
-  }) => {
+  test(`no screen scrolls sideways at ${size.width} by ${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     for (const path of [...SECTIONS, ...(await recordPaths(page))]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, path).toBeLessThanOrEqual(0);
     }
   });
@@ -49,10 +36,7 @@ const MODES = ["light", "dark"] as const;
 
 /** Opens every page in this test in the given mode, as if it had been chosen before. */
 async function openIn(page: Page, mode: (typeof MODES)[number]) {
-  if (mode === "dark")
-    await page.addInitScript(() =>
-      localStorage.setItem("accountable-mode", "dark"),
-    );
+  if (mode === "dark") await page.addInitScript(() => localStorage.setItem("accountable-mode", "dark"));
 }
 
 for (const mode of MODES) {
@@ -61,53 +45,31 @@ for (const mode of MODES) {
     request,
   }) => {
     await openIn(page, mode);
-    const { deal, contact, organization } = await addLinkedDeal(
-      request,
-      `Walked ${mode}`,
-    );
+    const { deal, contact, organization } = await addLinkedDeal(request, `Walked ${mode}`);
     for (const path of SECTIONS) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
     }
-    for (const path of [
-      `/organizations/${organization.id}`,
-      `/contacts/${contact.id}`,
-      `/deals/${deal.id}`,
-    ]) {
+    for (const path of [`/organizations/${organization.id}`, `/contacts/${contact.id}`, `/deals/${deal.id}`]) {
       await page.goto(path);
       await page.getByRole("button", { name: "Edit", exact: true }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await page.getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(page.getByRole("alertdialog")).toContainText(
-        "This can't be undone.",
-      );
-      await page
-        .getByRole("alertdialog")
-        .getByRole("button", { name: "Cancel" })
-        .click();
+      await expect(page.getByRole("alertdialog")).toContainText("This can't be undone.");
+      await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
     }
     await page.goto(`/deals/${deal.id}`);
     await page.getByRole("button", { name: "Log activity" }).click();
-    await page
-      .getByRole("dialog")
-      .getByLabel("Description")
-      .fill("Walked through it");
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Save activity" })
-      .click();
-    await expect(page.getByTestId("timeline-entry").first()).toContainText(
-      "Walked through it",
-    );
+    await page.getByRole("dialog").getByLabel("Description").fill("Walked through it");
+    await page.getByRole("dialog").getByRole("button", { name: "Save activity" }).click();
+    await expect(page.getByTestId("timeline-entry").first()).toContainText("Walked through it");
 
     await page.goto("/pipeline");
     await expect(card(page, `Walked ${mode}`)).toBeVisible();
     await dropAtEnd(page, `Walked ${mode}`, "lost");
-    await expect(
-      column(page, "lost").locator(`[data-deal="Walked ${mode}"]`),
-    ).toBeVisible();
+    await expect(column(page, "lost").locator(`[data-deal="Walked ${mode}"]`)).toBeVisible();
     await page.waitForLoadState("networkidle");
   });
 }
@@ -122,8 +84,7 @@ async function tabThrough(page: Page, presses: number) {
       const style = getComputedStyle(element);
       return {
         name: `${element.tagName} ${element.getAttribute("aria-label") ?? element.textContent?.trim().slice(0, 30)}`,
-        ring:
-          style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2,
+        ring: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2,
       };
     });
     if (!focused) continue;
@@ -134,9 +95,7 @@ async function tabThrough(page: Page, presses: number) {
 }
 
 for (const mode of MODES) {
-  test(`in ${mode} mode, every control can be reached by Tab and shows a focus ring`, async ({
-    page,
-  }) => {
+  test(`in ${mode} mode, every control can be reached by Tab and shows a focus ring`, async ({ page }) => {
     await openIn(page, mode);
     await page.goto("/organizations");
     await expect(page.locator("tbody tr").first()).toBeVisible();
@@ -151,27 +110,19 @@ for (const mode of MODES) {
     ]) {
       expect([...table], name).toContain(name);
     }
-    expect([...table].some((name) => name.startsWith("BUTTON Edit "))).toBe(
-      true,
-    );
-    expect([...table].some((name) => name.startsWith("BUTTON Delete "))).toBe(
-      true,
-    );
+    expect([...table].some((name) => name.startsWith("BUTTON Edit "))).toBe(true);
+    expect([...table].some((name) => name.startsWith("BUTTON Delete "))).toBe(true);
 
     await page.goto("/");
     await expect(page.getByTestId("follow-up").first()).toBeVisible();
     const dashboard = await tabThrough(page, 16);
-    expect([...dashboard].some((name) => name.startsWith("INPUT Mark "))).toBe(
-      true,
-    );
+    expect([...dashboard].some((name) => name.startsWith("INPUT Mark "))).toBe(true);
     expect([...dashboard]).toContain("A Open the pipeline");
 
     await page.goto("/pipeline");
     await expect(page.locator("[data-deal]").first()).toBeVisible();
     const board = await tabThrough(page, 10);
-    expect(
-      [...board].some((name) => name.startsWith("BUTTON Add deal to ")),
-    ).toBe(true);
+    expect([...board].some((name) => name.startsWith("BUTTON Add deal to "))).toBe(true);
     expect([...board].some((name) => name.startsWith("A $"))).toBe(true);
   });
 }
@@ -194,10 +145,7 @@ async function lineFrames(page: Page) {
         requestAnimationFrame(sample);
       }),
   );
-  await page
-    .getByRole("navigation", { name: "Sections" })
-    .getByRole("link", { name: "Dashboard" })
-    .click();
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Dashboard" }).click();
   return frames;
 }
 
@@ -212,24 +160,13 @@ test("with reduced motion set, nothing animates", async ({ page }) => {
   await page.goto("/deals");
   await page.getByRole("button", { name: "Add deal" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  const running = await page.evaluate(
-    () =>
-      document.getAnimations().filter((item) => item.playState === "running")
-        .length,
-  );
+  const running = await page.evaluate(() => document.getAnimations().filter((item) => item.playState === "running").length);
   expect(running).toBe(0);
 });
 
-test("after the browser reports offline, a drag and a follow-up tick still save", async ({
-  page,
-  request,
-}) => {
+test("after the browser reports offline, a drag and a follow-up tick still save", async ({ page, request }) => {
   const { deal } = await addLinkedDeal(request, "Offline drag");
-  await addActivity(request, {
-    deal_id: deal.id,
-    description: "Offline tick",
-    follow_up_date: isoDay(-200),
-  });
+  await addActivity(request, { deal_id: deal.id, description: "Offline tick", follow_up_date: isoDay(-200) });
 
   await page.goto("/pipeline");
   await expect(card(page, "Offline drag")).toBeVisible();
@@ -238,51 +175,26 @@ test("after the browser reports offline, a drag and a follow-up tick still save"
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
 
   await dropAtEnd(page, "Offline drag", "qualified");
-  await expect(
-    column(page, "qualified").locator('[data-deal="Offline drag"]'),
-  ).toBeVisible();
+  await expect(column(page, "qualified").locator('[data-deal="Offline drag"]')).toBeVisible();
   await expect
-    .poll(
-      async () =>
-        (await (await request.get(`/api/deals/${deal.id}`)).json()).stage,
-    )
+    .poll(async () => (await (await request.get(`/api/deals/${deal.id}`)).json()).stage)
     .toBe("qualified");
 
-  await page
-    .getByRole("navigation", { name: "Sections" })
-    .getByRole("link", { name: "Dashboard" })
-    .click();
-  await page
-    .getByTestId("follow-up")
-    .filter({ hasText: "Offline tick" })
-    .getByRole("checkbox")
-    .click();
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Dashboard" }).click();
+  await page.getByTestId("follow-up").filter({ hasText: "Offline tick" }).getByRole("checkbox").click();
   await expect
     .poll(async () => {
-      const timeline = await (
-        await request.get(`/api/deals/${deal.id}/timeline`)
-      ).json();
-      return timeline.entries.find(
-        (entry: { description: string }) =>
-          entry.description === "Offline tick",
-      ).follow_up_done;
+      const timeline = await (await request.get(`/api/deals/${deal.id}/timeline`)).json();
+      return timeline.entries.find((entry: { description: string }) => entry.description === "Offline tick").follow_up_done;
     })
     .toBe(true);
 });
 
-test("the run uses the installed Chrome", async ({
-  page,
-  browser,
-  browserName,
-}) => {
+test("the run uses the installed Chrome", async ({ page, browser, browserName }) => {
   expect(browserName).toBe("chromium");
   await page.goto("/");
   const brands = await page.evaluate(() =>
-    (
-      navigator as Navigator & {
-        userAgentData: { brands: { brand: string }[] };
-      }
-    ).userAgentData.brands.map((item) => item.brand),
+    (navigator as Navigator & { userAgentData: { brands: { brand: string }[] } }).userAgentData.brands.map((item) => item.brand),
   );
   expect(brands).toContain("Google Chrome");
   expect(browser.version()).toMatch(/^\d+\./);
@@ -294,11 +206,7 @@ test.describe("a tab left open past midnight", () => {
   function shownDate(offsetDays: number) {
     const day = new Date();
     day.setDate(day.getDate() + offsetDays);
-    return day.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    return day.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   }
 
   /** Only the browser's clock moves, so the backend stays on today, as it does before midnight. */
@@ -310,23 +218,16 @@ test.describe("a tab left open past midnight", () => {
     await expect(page.getByRole("banner")).toContainText(shownDate(0));
   }
 
-  test("the top bar and a pipeline card move on by themselves", async ({
-    page,
-    request,
-  }) => {
+  test("the top bar and a pipeline card move on by themselves", async ({ page, request }) => {
     await addLinkedDeal(request, "Due on the board", { close_date: isoDay() });
     await openBeforeMidnight(page, "/pipeline");
     await expect(card(page, "Due on the board")).toBeVisible();
-    await expect(card(page, "Due on the board").getByText("Late")).toHaveCount(
-      0,
-    );
+    await expect(card(page, "Due on the board").getByText("Late")).toHaveCount(0);
 
     await page.clock.fastForward(PAST_MIDNIGHT);
 
     await expect(page.getByRole("banner")).toContainText(shownDate(1));
-    await expect(
-      card(page, "Due on the board").getByText("Late"),
-    ).toBeVisible();
+    await expect(card(page, "Due on the board").getByText("Late")).toBeVisible();
   });
 
   test("the deals table moves on by itself", async ({ page, request }) => {
@@ -341,18 +242,9 @@ test.describe("a tab left open past midnight", () => {
     await expect(row.getByText("Late")).toBeVisible();
   });
 
-  test("a deal's page and its timeline move on by themselves", async ({
-    page,
-    request,
-  }) => {
-    const { deal } = await addLinkedDeal(request, "Due on its page", {
-      close_date: isoDay(),
-    });
-    await addActivity(request, {
-      deal_id: deal.id,
-      description: "Ring them back",
-      follow_up_date: isoDay(),
-    });
+  test("a deal's page and its timeline move on by themselves", async ({ page, request }) => {
+    const { deal } = await addLinkedDeal(request, "Due on its page", { close_date: isoDay() });
+    await addActivity(request, { deal_id: deal.id, description: "Ring them back", follow_up_date: isoDay() });
     await openBeforeMidnight(page, `/deals/${deal.id}`);
     await expect(page.getByText("Ring them back")).toBeVisible();
     await expect(page.getByText("Late", { exact: true })).toHaveCount(0);
@@ -368,21 +260,14 @@ test.describe("a tab left open past midnight", () => {
     await openBeforeMidnight(page, "/");
     await expect(page.getByTestId("summary")).toBeVisible();
 
-    const reading = page.waitForRequest(
-      (sent) => new URL(sent.url()).pathname === "/api/dashboard",
-    );
+    const reading = page.waitForRequest((sent) => new URL(sent.url()).pathname === "/api/dashboard");
     await page.clock.fastForward(PAST_MIDNIGHT);
 
     await reading;
   });
 
-  test("a laptop waking the next morning catches up when its window is used", async ({
-    page,
-    request,
-  }) => {
-    await addLinkedDeal(request, "Due before the laptop slept", {
-      close_date: isoDay(),
-    });
+  test("a laptop waking the next morning catches up when its window is used", async ({ page, request }) => {
+    await addLinkedDeal(request, "Due before the laptop slept", { close_date: isoDay() });
     await openBeforeMidnight(page, "/pipeline");
     await expect(card(page, "Due before the laptop slept")).toBeVisible();
 
@@ -394,8 +279,6 @@ test.describe("a tab left open past midnight", () => {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
     await expect(page.getByRole("banner")).toContainText(shownDate(1));
-    await expect(
-      card(page, "Due before the laptop slept").getByText("Late"),
-    ).toBeVisible();
+    await expect(card(page, "Due before the laptop slept").getByText("Late")).toBeVisible();
   });
 });

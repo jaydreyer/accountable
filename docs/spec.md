@@ -565,7 +565,7 @@ Every color lives in `styles.css` as a token with a light value and a dark value
 |---|---|---|---|
 | Page | `#F0F4F5` | `#04232E` | Page background |
 | Panel | `#FFFFFF` | `#000000` | Panels, cards, the top bar, dialogs, pickers, tooltips, messages |
-| Hover | `#F0F4F5` | `#0B2E3A` | Row hover, and the hover tint on section links and the status filter. Icon buttons hover to Panel instead, so they show against a hovered row. |
+| Hover | `#F0F4F5` | `#0B2E3A` | Row hover, the hover tint on section links, the status filter and the mode button, the highlighted option in a picker, and the bar chart's hover band. Icon buttons hover to Panel instead, so they show against a hovered row. |
 | Ink | `#073B4C` Midnight | `#CDD8DB` Sea Mist | All body text and headings (dark: 14.44:1, 11.24:1) |
 | Muted ink | `#4A6B76` | `#8AA4AD` | Secondary text (light: 5.74:1, 5.19:1; dark: 7.99:1, 6.22:1, and 5.45:1 on Hover) |
 | Primary | `#06D6A0` Sea Green, Midnight text | Same | Main buttons, current section |

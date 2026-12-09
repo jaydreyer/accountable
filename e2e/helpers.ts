@@ -9,30 +9,20 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 import { stackFor } from "../scripts/test-plan.mjs";
 
-export const ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** This Playwright worker's own servers and database. */
-export const stack = stackFor(
-  Number(process.env.TEST_PARALLEL_INDEX ?? 0),
-  process.env.ACCOUNTABLE_DB!,
-);
+export const stack = stackFor(Number(process.env.TEST_PARALLEL_INDEX ?? 0), process.env.ACCOUNTABLE_DB!);
 const stackEnv = { ...process.env, ACCOUNTABLE_DB: stack.database };
 
 export const API = "/api";
 
 function database(command: "seed" | "empty") {
-  execFileSync(
-    "uv",
-    ["run", "--no-sync", "python", "-m", "accountable.cli", command, "--yes"],
-    {
-      cwd: ROOT,
-      env: stackEnv,
-      stdio: "pipe",
-    },
-  );
+  execFileSync("uv", ["run", "--no-sync", "python", "-m", "accountable.cli", command, "--yes"], {
+    cwd: ROOT,
+    env: stackEnv,
+    stdio: "pipe",
+  });
 }
 
 /** Puts the test database back to the sample data. */
@@ -52,56 +42,23 @@ export function isoDay(offsetDays = 0) {
   return `${day.getFullYear()}-${month}-${date}`;
 }
 
-async function post<T>(
-  request: APIRequestContext,
-  route: string,
-  data: unknown,
-): Promise<T> {
+async function post<T>(request: APIRequestContext, route: string, data: unknown): Promise<T> {
   const reply = await request.post(`${API}${route}`, { data });
-  if (!reply.ok())
-    throw new Error(
-      `POST ${route} failed: ${reply.status()} ${await reply.text()}`,
-    );
+  if (!reply.ok()) throw new Error(`POST ${route} failed: ${reply.status()} ${await reply.text()}`);
   return reply.json();
 }
 
-export function addOrganization(
-  request: APIRequestContext,
-  name: string,
-  values: object = {},
-) {
-  return post<{ id: number; name: string }>(request, "/organizations", {
-    name,
-    ...values,
-  });
+export function addOrganization(request: APIRequestContext, name: string, values: object = {}) {
+  return post<{ id: number; name: string }>(request, "/organizations", { name, ...values });
 }
 
-export function addContact(
-  request: APIRequestContext,
-  name: string,
-  organization_id: number,
-  values: object = {},
-) {
-  return post<{ id: number; name: string }>(request, "/contacts", {
-    name,
-    organization_id,
-    ...values,
-  });
+export function addContact(request: APIRequestContext, name: string, organization_id: number, values: object = {}) {
+  return post<{ id: number; name: string }>(request, "/contacts", { name, organization_id, ...values });
 }
 
-type DealFields = {
-  organization_id: number;
-  main_contact_id: number;
-  stage?: string;
-  value?: number;
-  close_date?: string;
-};
+type DealFields = { organization_id: number; main_contact_id: number; stage?: string; value?: number; close_date?: string };
 
-export function addDeal(
-  request: APIRequestContext,
-  name: string,
-  fields: DealFields,
-) {
+export function addDeal(request: APIRequestContext, name: string, fields: DealFields) {
   return post<{ id: number; name: string }>(request, "/deals", {
     name,
     value: 10000,
@@ -116,11 +73,7 @@ export function addActivity(request: APIRequestContext, values: object) {
 }
 
 /** An organization, a contact and a deal, for tests that need one of each. */
-export async function addLinkedDeal(
-  request: APIRequestContext,
-  name: string,
-  deal: Partial<DealFields> = {},
-) {
+export async function addLinkedDeal(request: APIRequestContext, name: string, deal: Partial<DealFields> = {}) {
   const organization = await addOrganization(request, `${name} Ltd`);
   const contact = await addContact(request, `${name} Contact`, organization.id);
   const added = await addDeal(request, name, {
@@ -133,11 +86,7 @@ export async function addLinkedDeal(
 
 export async function chooseInPicker(page: Page, label: string, name: string) {
   await page.getByRole("combobox", { name: label }).click();
-  await page
-    .getByRole("dialog")
-    .last()
-    .getByPlaceholder(/^Search /)
-    .fill(name);
+  await page.getByRole("dialog").last().getByPlaceholder(/^Search /).fill(name);
   await page.getByRole("option", { name }).first().click();
 }
 
@@ -150,11 +99,7 @@ export function card(page: Page, name: string) {
 }
 
 export async function cardOrder(page: Page, stage: string) {
-  return column(page, stage)
-    .locator("[data-deal]")
-    .evaluateAll((cards) =>
-      cards.map((item) => item.getAttribute("data-deal")),
-    );
+  return column(page, stage).locator("[data-deal]").evaluateAll((cards) => cards.map((item) => item.getAttribute("data-deal")));
 }
 
 type Spot = { x: number; y: number };
@@ -183,10 +128,7 @@ export async function dropAtEnd(page: Page, name: string, stage: string) {
     list.scrollTop = list.scrollHeight;
   });
   const box = (await column(page, stage).boundingBox())!;
-  await dragTo(page, name, {
-    x: box.x + box.width / 2,
-    y: box.y + box.height - 20,
-  });
+  await dragTo(page, name, { x: box.x + box.width / 2, y: box.y + box.height - 20 });
 }
 
 /** Presses keys at a person's pace, so the board has drawn each step before the next. */
@@ -211,11 +153,7 @@ export type AppCopy = {
 
 export function makeCopyFolder() {
   const folder = mkdtempSync(path.join(tmpdir(), "accountable-copy-"));
-  return {
-    folder,
-    database: path.join(folder, "copy.db"),
-    remove: () => rmSync(folder, { recursive: true, force: true }),
-  };
+  return { folder, database: path.join(folder, "copy.db"), remove: () => rmSync(folder, { recursive: true, force: true }) };
 }
 
 export function copyEnv(database: string, extra: Record<string, string> = {}) {
@@ -233,30 +171,20 @@ function trackedProcess(child: ChildProcess) {
   let output = "";
   child.stdout?.on("data", (chunk) => (output += chunk));
   child.stderr?.on("data", (chunk) => (output += chunk));
-  const exited = new Promise<number | null>((resolve) =>
-    child.on("exit", (code) => resolve(code)),
-  );
+  const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
   return { output: () => output, exited };
 }
 
 export function runDevScript(env: NodeJS.ProcessEnv) {
-  const child = spawn(process.execPath, ["scripts/dev.mjs"], {
-    cwd: ROOT,
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const child = spawn(process.execPath, ["scripts/dev.mjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   return { child, ...trackedProcess(child) };
 }
 
-export async function startCopy(
-  database: string,
-  extra: Record<string, string> = {},
-): Promise<AppCopy> {
+export async function startCopy(database: string, extra: Record<string, string> = {}): Promise<AppCopy> {
   const { child, output, exited } = runDevScript(copyEnv(database, extra));
   const deadline = Date.now() + 60_000;
   while (!output().includes("Accountable is running at")) {
-    if (Date.now() > deadline || child.exitCode !== null)
-      throw new Error(`The copy didn't start:\n${output()}`);
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error(`The copy didn't start:\n${output()}`);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return {
@@ -279,12 +207,7 @@ export function portIsOpen(port: number) {
   });
 }
 
-export function dataCommand(
-  database: string,
-  command: "seed" | "empty",
-  extra: string[] = [],
-  input?: string,
-) {
+export function dataCommand(database: string, command: "seed" | "empty", extra: string[] = [], input?: string) {
   try {
     return execFileSync("npm", ["run", "--silent", command, "--", ...extra], {
       cwd: ROOT,
@@ -317,22 +240,16 @@ export async function holdDatabaseWrites() {
     env: stackEnv,
     stdio: ["pipe", "pipe", "inherit"],
   });
-  await new Promise<void>((resolve) =>
-    child.stdout!.once("data", () => resolve()),
-  );
+  await new Promise<void>((resolve) => child.stdout!.once("data", () => resolve()));
   return () => child.stdin!.end();
 }
 
 export function fillToLimits() {
-  execFileSync(
-    "uv",
-    ["run", "--no-sync", "python", "backend/tests/limits_data.py"],
-    {
-      cwd: ROOT,
-      env: stackEnv,
-      stdio: "pipe",
-    },
-  );
+  execFileSync("uv", ["run", "--no-sync", "python", "backend/tests/limits_data.py"], {
+    cwd: ROOT,
+    env: stackEnv,
+    stdio: "pipe",
+  });
 }
 
 /** Picks up a card and holds it over a spot, leaving the mouse button down. */

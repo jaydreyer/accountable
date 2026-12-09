@@ -24,7 +24,7 @@ The work is all in the frontend. The backend, the database and the API don't cha
 | `frontend/src/components/ModeButton.tsx` | New. The icon button: moon in light mode, sun in dark, label and tooltip "Dark mode", `aria-pressed` set to whether dark mode is on. |
 | `frontend/src/components/Shell.tsx` | Adds the button after the date. Passes the mode to Sonner's `Toaster` as `theme`, so light messages keep Sonner's own look and dark ones take the tokens from `styles.css`. The current section uses `on-bright` text and the hover uses `hover`. |
 | `frontend/src/components/Chip.tsx` | `midnight` becomes `won`. Bright fills take `on-bright`, and Cerulean and Raspberry fills take `on-strong`. |
-| `frontend/src/components/ConfirmDelete.tsx`, `FormDialog.tsx`, `RecordPicker.tsx` | Shadow and backdrop tokens in place of `rgba(7,59,76,…)` and `bg-ink/40` |
+| `frontend/src/components/ConfirmDelete.tsx`, `FormDialog.tsx`, `RecordPicker.tsx` | Shadow and backdrop tokens in place of `rgba(7,59,76,…)` and `bg-ink/40`. The picker's highlighted option uses `hover` in place of `bg-page`. |
 | `frontend/src/components/ConnectionMessage.tsx` | `on-strong` in place of `text-white` |
 | `frontend/src/components/DataTable.tsx` | Row hover uses `hover` |
 | `frontend/src/crm/Timeline.tsx` | Type icons take `on-bright` or `on-strong` |

@@ -10,23 +10,15 @@ const DARK_PAGE = "rgb(4, 35, 46)";
 const BLACK = "rgb(0, 0, 0)";
 const SEA_MIST = "rgb(205, 216, 219)";
 
-const modeButton = (page: Page) =>
-  page.getByRole("button", { name: "Dark mode" });
+const modeButton = (page: Page) => page.getByRole("button", { name: "Dark mode" });
 const html = (page: Page) => page.locator("html");
 
-function style(
-  locator: Locator,
-  property: "backgroundColor" | "color" | "fill",
-) {
-  return locator.evaluate(
-    (element, name) => getComputedStyle(element)[name],
-    property,
-  );
+function style(locator: Locator, property: "backgroundColor" | "color" | "fill") {
+  return locator.evaluate((element, name) => getComputedStyle(element)[name], property);
 }
 
 async function recordPaths(page: Page) {
-  const first = async (route: string) =>
-    (await (await page.request.get(`/api${route}`)).json())[0].id;
+  const first = async (route: string) => (await (await page.request.get(`/api${route}`)).json())[0].id;
   return [
     `/organizations/${await first("/organizations")}`,
     `/contacts/${await first("/contacts")}`,
@@ -41,9 +33,7 @@ test("a fresh browser opens in light mode", async ({ page }) => {
   expect(await style(page.locator("body"), "backgroundColor")).toBe(LIGHT_PAGE);
 });
 
-test("the button turns dark mode on at once, and it's remembered after a reload", async ({
-  page,
-}) => {
+test("the button turns dark mode on at once, and it's remembered after a reload", async ({ page }) => {
   await page.goto("/");
   await turnOnDarkMode(page);
   await expect(modeButton(page)).toHaveAttribute("aria-pressed", "true");
@@ -62,9 +52,7 @@ test("the button turns dark mode on at once, and it's remembered after a reload"
   expect(await style(page.locator("body"), "backgroundColor")).toBe(LIGHT_PAGE);
 });
 
-test("a remembered dark mode is set before the app's code runs, so light mode never flashes", async ({
-  page,
-}) => {
+test("a remembered dark mode is set before the app's code runs, so light mode never flashes", async ({ page }) => {
   await page.goto("/");
   await turnOnDarkMode(page);
 
@@ -76,41 +64,22 @@ test("a remembered dark mode is set before the app's code runs, so light mode ne
   });
   const reloaded = page.reload();
   await page.waitForFunction(() => document.body !== null);
-  expect(
-    await page.evaluate(
-      () => document.getElementById("root")?.childElementCount,
-    ),
-  ).toBe(0);
+  expect(await page.evaluate(() => document.getElementById("root")?.childElementCount)).toBe(0);
   await expect(html(page)).toHaveAttribute("data-theme", "dark");
   release();
   await reloaded;
   await expect(modeButton(page)).toHaveAttribute("aria-pressed", "true");
 });
 
-test("the button is in the top bar on every screen, and works on each", async ({
-  page,
-}) => {
+test("the button is in the top bar on every screen, and works on each", async ({ page }) => {
   await page.goto("/");
-  const paths = [
-    "/",
-    "/organizations",
-    "/contacts",
-    "/deals",
-    "/pipeline",
-    ...(await recordPaths(page)),
-    "/nope",
-  ];
+  const paths = ["/", "/organizations", "/contacts", "/deals", "/pipeline", ...(await recordPaths(page)), "/nope"];
   for (const path of paths) {
     await page.goto(path);
-    const button = page
-      .getByRole("banner")
-      .getByRole("button", { name: "Dark mode" });
+    const button = page.getByRole("banner").getByRole("button", { name: "Dark mode" });
     const before = await button.getAttribute("aria-pressed");
     await button.click();
-    await expect(button, path).toHaveAttribute(
-      "aria-pressed",
-      before === "true" ? "false" : "true",
-    );
+    await expect(button, path).toHaveAttribute("aria-pressed", before === "true" ? "false" : "true");
   }
 });
 
@@ -146,9 +115,7 @@ test("emptying and reseeding the data leave dark mode on", async ({ page }) => {
     resetToSampleData();
     await page.reload();
     await expect(modeButton(page)).toHaveAttribute("aria-pressed", "true");
-    expect(await style(page.locator("body"), "backgroundColor")).toBe(
-      DARK_PAGE,
-    );
+    expect(await style(page.locator("body"), "backgroundColor")).toBe(DARK_PAGE);
   } finally {
     resetToSampleData();
   }
@@ -170,10 +137,7 @@ test.describe("in dark mode", () => {
     expect(await style(wonHead, "backgroundColor")).toBe(SEA_MIST);
 
     await page.goto("/deals");
-    const wonChip = page
-      .getByRole("cell")
-      .getByText("Won", { exact: true })
-      .first();
+    const wonChip = page.getByRole("cell").getByText("Won", { exact: true }).first();
     expect(await style(wonChip, "backgroundColor")).toBe(SEA_MIST);
   });
 
@@ -184,9 +148,7 @@ test.describe("in dark mode", () => {
     expect(await style(form, "backgroundColor")).toBe(BLACK);
 
     await form.getByRole("combobox", { name: "Organization" }).click();
-    expect(
-      await style(page.getByRole("dialog").last(), "backgroundColor"),
-    ).toBe(BLACK);
+    expect(await style(page.getByRole("dialog").last(), "backgroundColor")).toBe(BLACK);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
 
@@ -194,9 +156,7 @@ test.describe("in dark mode", () => {
       .getByRole("button", { name: /^Delete / })
       .first()
       .click();
-    expect(await style(page.getByRole("alertdialog"), "backgroundColor")).toBe(
-      BLACK,
-    );
+    expect(await style(page.getByRole("alertdialog"), "backgroundColor")).toBe(BLACK);
     await page.keyboard.press("Escape");
 
     await page.goto("/organizations");
@@ -204,13 +164,8 @@ test.describe("in dark mode", () => {
       .getByRole("button", { name: /^Edit / })
       .first()
       .click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Save organization" })
-      .click();
-    const message = page
-      .locator("[data-sonner-toast]")
-      .filter({ hasText: "Organization saved." });
+    await page.getByRole("dialog").getByRole("button", { name: "Save organization" }).click();
+    const message = page.locator("[data-sonner-toast]").filter({ hasText: "Organization saved." });
     await expect(message).toBeVisible();
     expect(await style(message, "backgroundColor")).toBe(BLACK);
     expect(await style(message, "color")).toBe(SEA_MIST);
@@ -220,12 +175,18 @@ test.describe("in dark mode", () => {
 /**
  * Every visible piece of HTML text inside `scope` whose contrast with the solid
  * background behind it is under 4.5:1. Decision 2's exception, white on the exact
- * brand Cerulean and Raspberry fills, is allowed by name.
+ * brand Cerulean and Raspberry fills, is allowed only in the places it names. The
+ * funnel is the fourth, and its text is SVG, which this walk doesn't read.
  */
 function lowContrastText(page: Page, scope = "body") {
   return page.evaluate((selector) => {
     type Rgba = [number, number, number, number];
     const EXCEPTIONS = ["17,138,178", "239,71,111"]; // Cerulean and Raspberry, under white text.
+    const EXCEPTION_PLACES = [
+      '[data-testid="pipeline-band"]', // The pipeline band
+      'section[data-testid^="column-"] > div:first-child', // The pipeline's column headers
+      ".btn-danger", // The delete buttons
+    ].join(", ");
 
     const parse = (value: string): Rgba => {
       const numbers = value.match(/[\d.]+/g)!.map(Number);
@@ -233,9 +194,7 @@ function lowContrastText(page: Page, scope = "body") {
     };
     const over = (top: Rgba, bottom: Rgba): Rgba => {
       const a = top[3];
-      return [0, 1, 2]
-        .map((i) => top[i] * a + bottom[i] * (1 - a))
-        .concat(1) as Rgba;
+      return [0, 1, 2].map((i) => top[i] * a + bottom[i] * (1 - a)).concat(1) as Rgba;
     };
     const luminance = ([r, g, b]: Rgba) =>
       [r, g, b]
@@ -243,9 +202,7 @@ function lowContrastText(page: Page, scope = "body") {
         .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
         .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
     const ratio = (one: Rgba, two: Rgba) => {
-      const [high, low] = [luminance(one), luminance(two)].sort(
-        (a, b) => b - a,
-      );
+      const [high, low] = [luminance(one), luminance(two)].sort((a, b) => b - a);
       return (high + 0.05) / (low + 0.05);
     };
 
@@ -256,29 +213,19 @@ function lowContrastText(page: Page, scope = "body") {
         if (color[3] > 0) layers.push(color);
         if (color[3] === 1) break;
       }
-      return layers.reduceRight((below, layer) => over(layer, below), [
-        255, 255, 255, 1,
-      ] as Rgba);
+      return layers.reduceRight((below, layer) => over(layer, below), [255, 255, 255, 1] as Rgba);
     }
 
     const faded = (element: Element) => {
       for (let at: Element | null = element; at; at = at.parentElement) {
-        if (Number(getComputedStyle(at).opacity) < 1 || at.matches(":disabled"))
-          return true;
+        if (Number(getComputedStyle(at).opacity) < 1 || at.matches(":disabled")) return true;
       }
       return false;
     };
 
     const failures: string[] = [];
-    for (const element of document
-      .querySelector(selector)!
-      .querySelectorAll("*")) {
-      if (
-        element.closest("svg") ||
-        !element.getClientRects().length ||
-        faded(element)
-      )
-        continue;
+    for (const element of document.querySelector(selector)!.querySelectorAll("*")) {
+      if (element.closest("svg") || !element.getClientRects().length || faded(element)) continue;
       const text = [...element.childNodes]
         .filter((node) => node.nodeType === Node.TEXT_NODE)
         .map((node) => node.textContent!.trim())
@@ -292,9 +239,9 @@ function lowContrastText(page: Page, scope = "body") {
       const found = ratio(fore, back);
       const allowed =
         fore.slice(0, 3).join(",") === "255,255,255" &&
-        EXCEPTIONS.includes(back.slice(0, 3).join(","));
-      if (found < 4.5 && !allowed)
-        failures.push(`${found.toFixed(2)}:1 "${text.slice(0, 40)}"`);
+        EXCEPTIONS.includes(back.slice(0, 3).join(",")) &&
+        element.closest(EXCEPTION_PLACES) !== null;
+      if (found < 4.5 && !allowed) failures.push(`${found.toFixed(2)}:1 "${text.slice(0, 40)}"`);
     }
     return failures;
   }, scope);
@@ -306,18 +253,8 @@ test.describe("text in dark mode", () => {
     await turnOnDarkMode(page);
   });
 
-  test("reaches 4.5:1 on every screen, apart from the agreed exceptions", async ({
-    page,
-  }) => {
-    const paths = [
-      "/",
-      "/organizations",
-      "/contacts",
-      "/deals",
-      "/pipeline",
-      ...(await recordPaths(page)),
-      "/nope",
-    ];
+  test("reaches 4.5:1 on every screen, apart from the agreed exceptions", async ({ page }) => {
+    const paths = ["/", "/organizations", "/contacts", "/deals", "/pipeline", ...(await recordPaths(page)), "/nope"];
     for (const path of paths) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
@@ -328,10 +265,20 @@ test.describe("text in dark mode", () => {
   test("reaches 4.5:1 in an open form and its picker", async ({ page }) => {
     await page.goto("/deals");
     await page.getByRole("button", { name: "Add deal" }).click();
-    await page
-      .getByRole("dialog", { name: "Add deal" })
-      .getByRole("combobox", { name: "Organization" })
-      .click();
+    await page.getByRole("dialog", { name: "Add deal" }).getByRole("combobox", { name: "Organization" }).click();
     expect(await lowContrastText(page, '[role="dialog"]')).toEqual([]);
+  });
+
+  test("allows white on the brand Cerulean only in the places decision 2 names", async ({ page }) => {
+    await page.goto("/pipeline");
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => {
+      const elsewhere = document.createElement("div");
+      elsewhere.textContent = "Somewhere new";
+      elsewhere.style.background = "rgb(17, 138, 178)";
+      elsewhere.style.color = "rgb(255, 255, 255)";
+      document.querySelector("main")!.append(elsewhere);
+    });
+    expect(await lowContrastText(page)).toEqual([expect.stringContaining('"Somewhere new"')]);
   });
 });
