@@ -2,6 +2,19 @@ The MVP is built and its automated tests pass. `docs/spec.md` describes the whol
 
 The docs are now organized for future changes: each change gets a folder `docs/changes/<branch name>/` with its own `intent.md` and `plan.md`, and updates `docs/spec.md` to describe the product once it's merged. `docs/STANDARDS.md` sets how code is written, and every review checks changes against it.
 
+## Dark mode
+
+Built on the `dark-mode` branch, following `docs/changes/dark-mode/plan.md`. All four phases are done:
+
+- **Phase 1, tokens:** every color now lives in `frontend/src/styles.css` as a token. Screenshots of 15 screens and states in light mode were compared pixel by pixel before and after, and all were identical.
+- **Phase 2, the switch:** the Dark mode button sits at the far right of the top bar. The choice is kept in the browser under `accountable-mode`, and a short script in `index.html` shows a remembered dark mode before the page first paints.
+- **Phase 3, every screen:** each screen, dialog, picker, message and chart was checked in dark mode at 1440 by 900 and 1280 by 720. An end-to-end test checks every piece of text on every screen for 4.5:1 contrast. The revenue chart's money labels get a thin black outline in dark mode, because they can sit on the Sea Green fill or on the black panel.
+- **Phase 4, finish:** screenshots of the dashboard and the pipeline in both modes are in `docs/changes/dark-mode/`.
+
+The review found that dark mode's shadows never applied, because Tailwind copied the light shadow into each `shadow-…` class. Components now read the shadow tokens directly, and the dark-mode dialog test checks the shadows of the deal form, the picker and the delete dialog.
+
+There's no flash of light mode under `npm run dev`: the first paint came at or after the dark colors arrived in every load measured.
+
 ## Build progress
 
 - **Phase 1, a shell that runs:** done.
@@ -88,14 +101,12 @@ A third review of the `mvp` branch against `main` using `docs/REVIEW.md` found t
 ### Important
 
 1. **"Today" froze in an open tab.** The top bar's date and the Late and Overdue chips read the clock once while drawing. A tab left open overnight kept yesterday's date until a full reload, and a deal due yesterday didn't show as late on the Pipeline. Reproduced in Chrome by moving the clock past midnight. (T8, P6) Fixed: `lib/useToday.ts` checks the clock every minute and whenever the window is used again, because timers stop while a laptop sleeps. The dashboard reads its figures again when the day changes, because the backend works them out for one day. The 16 new tests were also run against the code before the fix, and all but the one guarding against needless reads fail there.
-2. **The fixes from the first two reviews aren't committed.** `frontend/vite.config.ts` at the last commit has neither `cors: false` nor `fs.allow`, and the `0002` migration isn't tracked, so merging the branch as committed would bring those problems back. Still open: the plan leaves commits to the project owner, and this has to happen before the merge.
+2. **The fixes from the first two reviews weren't committed.** Now committed: `frontend/vite.config.ts` has `cors: false` and `fs.allow`, and the `0002` migration is tracked.
 
 ### Nits
 
-Both still open:
-
-1. **Clear search also clears the filter:** with a status or stage filter on, it drops the filter as well as the search, though T7 only mentions the search. A test asserts this for the won list, so it's deliberate, but the spec doesn't say so.
-2. **SQLite handling outside `db.py`:** `crm/timeline.py` works around SQLite returning union columns as text, and the plan keeps SQLite-specific code in `db.py`. It's harmless today.
+1. **Clear search also clears the filter:** with a status or stage filter on, it drops the filter as well as the search. Resolved: T7 in the spec now says so.
+2. **SQLite handling outside `db.py`:** `crm/timeline.py` works around SQLite returning union columns as text, and the plan keeps SQLite-specific code in `db.py`. Still open, and harmless today.
 
 `npm test` now runs 1,368 tests.
 
@@ -128,6 +139,23 @@ The first CI runs turned up two problems, both fixed:
 
 - **A unit test ran out of time.** "can be read to the end however long it is" in `Timeline.test.tsx` reads ten pages, which took over Vitest's 5s default on the runner. That test alone now has 20s.
 - **Dragging the last card of a column could scroll it a few pixels.** While a card was dragged, its hidden place slid down with the cards it passed, past the end of a column that fit, so the column had room to scroll. With the pointer still in the bottom 20% of the column, auto-scroll moved it 4 to 9px. That made "within a column, only the cards it passes move" fail about one run in twenty on a Mac under load, and on CI. Now the dragged card's hidden place never moves. A new end-to-end test checks that the column can't scroll, and fails every time without the fix.
+
+## Ideas for later
+
+From a walk through the running app with the sample data, in both modes, at 1440 by 900. None of these are planned yet.
+
+- **Narrow windows:** below 1280px the dashboard's panels overlap and the revenue chart's month labels pile on top of each other. Scrolling sideways would be better than overlapping.
+- **Deals opens on old news:** the Deals table starts sorted by close date with the oldest first, so the first screen is January's won and lost deals. Open deals, soonest close date first, would be more useful.
+- **A stage filter on Deals:** Contacts has buttons to filter by status, but Deals has nothing similar for stages, apart from links from the dashboard.
+- **Email and phone as links:** contact emails and phone numbers are plain text in the table and on the record page. They could open the mail app or dial.
+- **Cut-off emails:** the Contacts table cuts most email addresses off at 1440px wide, so the column could be wider.
+- **All follow-ups in one place:** the dashboard lists 6 overdue and 10 upcoming in a small scrolling panel, and there's no page that lists them all.
+- **Search everything:** a search box in the top bar that finds organizations, contacts and deals at once.
+- **Fix a late deal in one step:** a late deal's close date can only be moved through the full Edit form. A quick "move close date" on the deal page or its card would help.
+- **Won and Lost keep growing:** the Pipeline's Won column already holds 32 deals from all time. Showing this quarter by default, with a way to see older ones, would keep it short.
+- **Find a card on the Pipeline:** there's no search or filter on the board, such as by organization.
+- **Timeline filter:** busy contact pages mix calls, emails, notes and stage changes. A filter by type would make them easier to scan.
+- **Heavy chart labels in dark mode:** the black outline on the revenue chart's money labels looks heavy on the Sea Green fill. Midnight text with no outline, where a label sits on the fill, might read more cleanly.
 
 ## Running Accountable
 

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 import { stackFor } from "../scripts/test-plan.mjs";
 
@@ -261,4 +261,10 @@ export async function holdOver(page: Page, name: string, spot: Spot) {
   await page.mouse.move(start.x + 8, start.y + 8, { steps: 3 });
   await page.mouse.move(spot.x, spot.y, { steps: 12 });
   await page.mouse.move(spot.x, spot.y + 1);
+}
+
+/** Presses the top bar's mode button and waits for dark mode to show. */
+export async function turnOnDarkMode(page: Page) {
+  await page.getByRole("button", { name: "Dark mode" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 }

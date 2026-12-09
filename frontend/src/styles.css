@@ -1,9 +1,16 @@
 @import "tailwindcss";
 
-/* Values from docs/mockups/shared.css and the spec's color tokens. */
+/*
+ * Every color and shadow in the app, from the spec's color tokens. These are the
+ * light values. The dark values are below, under [data-theme="dark"], and nothing
+ * outside this file names a color. Components use the shadows as shadow-(--shadow-…),
+ * because Tailwind copies a plain shadow-… utility's light value into the class,
+ * where the dark value would never reach it.
+ */
 @theme {
   --color-page: #f0f4f5;
   --color-panel: #ffffff;
+  --color-hover: #f0f4f5;
   --color-ink: #073b4c;
   --color-muted: #4a6b76;
   --color-sea-green: #06d6a0;
@@ -13,12 +20,26 @@
   --color-coral: #f78c6b;
   --color-cerulean: #118ab2;
   --color-raspberry: #ef476f;
-  --color-sea-mist: #cdd8db;
   --color-chip-info: #107fa4;
   --color-chip-alert: #d23e62;
   --color-late-tint: #fdecf1;
-  --color-grid: #e4ecee;
+  --color-won: #073b4c;
+  --color-on-won: #cdd8db;
+  --color-on-bright: #073b4c;
+  --color-on-strong: #ffffff;
   --color-bar-soft: #839da5;
+  --color-grid: #e4ecee;
+  --color-pill: #f0f4f5;
+  --color-slot: color-mix(in oklab, #cdd8db 50%, transparent);
+  --color-rule: #cdd8db;
+  --color-backdrop: color-mix(in oklab, #073b4c 40%, transparent);
+  /* Only the revenue chart's money labels use it, so they stay readable over the fill in dark mode. */
+  --color-label-halo: transparent;
+
+  --shadow-tooltip: 0 6px 20px rgba(7, 59, 76, 0.18);
+  --shadow-picker: 0 8px 28px rgba(7, 59, 76, 0.2);
+  --shadow-drag: 0 10px 28px rgba(7, 59, 76, 0.22);
+  --shadow-dialog: 0 12px 40px rgba(7, 59, 76, 0.24);
 
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
   --font-serif: "Instrument Serif", Georgia, serif;
@@ -51,6 +72,33 @@
 }
 
 @layer base {
+  /* The dark values of the tokens above, from the spec's color tokens. */
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --color-page: #04232e;
+    --color-panel: #000000;
+    --color-hover: #0b2e3a;
+    --color-ink: #cdd8db;
+    --color-muted: #8aa4ad;
+    --color-sea-green-text: #06d6a0;
+    --color-marigold-text: #ffc145;
+    --color-late-tint: #3a1422;
+    --color-won: #cdd8db;
+    --color-on-won: #073b4c;
+    --color-bar-soft: #5e7a84;
+    --color-grid: #1b3a45;
+    --color-pill: #1b3a45;
+    --color-slot: #1b3a45;
+    --color-rule: #8aa4ad;
+    --color-backdrop: color-mix(in oklab, #000000 60%, transparent);
+    --color-label-halo: #000000;
+
+    --shadow-tooltip: 0 6px 20px rgba(0, 0, 0, 0.5);
+    --shadow-picker: 0 8px 28px rgba(0, 0, 0, 0.5);
+    --shadow-drag: 0 10px 28px rgba(0, 0, 0, 0.6);
+    --shadow-dialog: 0 12px 40px rgba(0, 0, 0, 0.6);
+  }
+
   html,
   body {
     margin: 0;
@@ -90,7 +138,7 @@
 
 @utility link {
   text-decoration: underline;
-  text-decoration-color: var(--color-sea-mist);
+  text-decoration-color: var(--color-rule);
   text-underline-offset: 3px;
 
   &:hover {
@@ -113,6 +161,16 @@
     background: var(--color-sea-green);
     box-shadow: none;
   }
+}
+
+/*
+ * Sonner draws its own messages, with unlayered styles, so this sits outside the
+ * layers too. In dark mode they take the app's tokens. Light mode keeps Sonner's own look.
+ */
+[data-theme="dark"] [data-sonner-toaster][data-sonner-theme="dark"] {
+  --normal-bg: var(--color-panel);
+  --normal-text: var(--color-ink);
+  --normal-border: var(--color-grid);
 }
 
 /* Charts can be focused so the keyboard can step through them. A click shouldn't box them. */
@@ -151,7 +209,7 @@
 
   .btn-primary {
     background: var(--color-sea-green);
-    color: var(--color-ink);
+    color: var(--color-on-bright);
   }
 
   .btn-secondary {
@@ -161,7 +219,7 @@
 
   .btn-danger {
     background: var(--color-raspberry);
-    color: #fff;
+    color: var(--color-on-strong);
   }
 
   .icon-btn {

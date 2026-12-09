@@ -70,7 +70,7 @@ export function RecordPicker({ id, label, noun, value, options, placeholder, inv
         id={contentId}
         align="start"
         sideOffset={4}
-        className="z-50 w-[var(--radix-popover-trigger-width)] rounded-card bg-panel p-1.5 shadow-[0_8px_28px_rgba(7,59,76,0.2)]"
+        className="z-50 w-[var(--radix-popover-trigger-width)] rounded-card bg-panel p-1.5 shadow-(--shadow-picker)"
       >
         <Command shouldFilter={false} label={label}>
           <Command.Input
@@ -85,7 +85,7 @@ export function RecordPicker({ id, label, noun, value, options, placeholder, inv
                 key={option.id}
                 value={String(option.id)}
                 onSelect={() => choose(option.id)}
-                className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 data-[selected=true]:bg-page"
+                className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 data-[selected=true]:bg-hover"
               >
                 <span className="min-w-0 truncate">
                   {option.name}
@@ -101,7 +101,7 @@ export function RecordPicker({ id, label, noun, value, options, placeholder, inv
                   <Command.Item
                     value="add"
                     onSelect={add}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold data-[selected=true]:bg-page"
+                    className="flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold data-[selected=true]:bg-hover"
                   >
                     <Plus size={15} aria-hidden="true" />
                     {search.trim() ? `Add "${search.trim()}"` : `Add ${noun}`}

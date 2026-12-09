@@ -205,7 +205,7 @@ describe("the deals won chart", () => {
     const current = bars.at(-1)!;
     expect(current.getAttribute("fill")).toBe("var(--color-bar-soft)");
     expect(Number(current.getAttribute("height"))).toBeCloseTo((244 * 2) / 9, 3);
-    expect(bars.slice(0, -1).every((bar) => bar.getAttribute("fill") === "var(--color-ink)")).toBe(true);
+    expect(bars.slice(0, -1).every((bar) => bar.getAttribute("fill") === "var(--color-won)")).toBe(true);
   });
 
   it("labels only this month's bar as so far, at the right edge", () => {
@@ -342,7 +342,7 @@ describe("the pipeline band", () => {
     ]);
     expect(blocks.map((block) => block.style.flex)).toEqual(["48000 1 0px", "0 1 0px", "12500 1 0px", "90000 1 0px"]);
     expect(blocks[0].style.background).toBe("var(--color-sea-green)");
-    expect(blocks[3].style.color).toBe("rgb(255, 255, 255)");
+    expect(blocks[3].style.color).toBe("var(--color-on-strong)");
   });
 
   it("shares the room equally when there's nothing open", () => {
@@ -384,7 +384,7 @@ describe("stage and status chips", () => {
     ["qualified", "Qualified", "bg-marigold"],
     ["proposal", "Proposal", "bg-coral"],
     ["negotiation", "Negotiation", "bg-chip-info"],
-    ["won", "Won", "bg-ink"],
+    ["won", "Won", "bg-won"],
     ["lost", "Lost", "bg-chip-alert"],
   ] as const)("names the %s stage in its color", (stage, name, color) => {
     render(<StageChip stage={stage} />);

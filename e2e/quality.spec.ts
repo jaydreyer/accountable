@@ -32,34 +32,47 @@ for (const size of SIZES) {
   });
 }
 
-test("a walk through every screen and main action logs no console errors", async ({ page, request }) => {
-  const { deal, contact, organization } = await addLinkedDeal(request, "Walked");
-  for (const path of SECTIONS) {
-    await page.goto(path);
-    await page.waitForLoadState("networkidle");
-  }
-  for (const path of [`/organizations/${organization.id}`, `/contacts/${contact.id}`, `/deals/${deal.id}`]) {
-    await page.goto(path);
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(page.getByRole("alertdialog")).toContainText("This can't be undone.");
-    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
-  }
-  await page.goto(`/deals/${deal.id}`);
-  await page.getByRole("button", { name: "Log activity" }).click();
-  await page.getByRole("dialog").getByLabel("Description").fill("Walked through it");
-  await page.getByRole("dialog").getByRole("button", { name: "Save activity" }).click();
-  await expect(page.getByTestId("timeline-entry").first()).toContainText("Walked through it");
+const MODES = ["light", "dark"] as const;
 
-  await page.goto("/pipeline");
-  await expect(card(page, "Walked")).toBeVisible();
-  await dropAtEnd(page, "Walked", "lost");
-  await expect(column(page, "lost").locator('[data-deal="Walked"]')).toBeVisible();
-  await page.waitForLoadState("networkidle");
-});
+/** Opens every page in this test in the given mode, as if it had been chosen before. */
+async function openIn(page: Page, mode: (typeof MODES)[number]) {
+  if (mode === "dark") await page.addInitScript(() => localStorage.setItem("accountable-mode", "dark"));
+}
+
+for (const mode of MODES) {
+  test(`in ${mode} mode, a walk through every screen and main action logs no console errors`, async ({
+    page,
+    request,
+  }) => {
+    await openIn(page, mode);
+    const { deal, contact, organization } = await addLinkedDeal(request, `Walked ${mode}`);
+    for (const path of SECTIONS) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+    }
+    for (const path of [`/organizations/${organization.id}`, `/contacts/${contact.id}`, `/deals/${deal.id}`]) {
+      await page.goto(path);
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(page.getByRole("alertdialog")).toContainText("This can't be undone.");
+      await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+    }
+    await page.goto(`/deals/${deal.id}`);
+    await page.getByRole("button", { name: "Log activity" }).click();
+    await page.getByRole("dialog").getByLabel("Description").fill("Walked through it");
+    await page.getByRole("dialog").getByRole("button", { name: "Save activity" }).click();
+    await expect(page.getByTestId("timeline-entry").first()).toContainText("Walked through it");
+
+    await page.goto("/pipeline");
+    await expect(card(page, `Walked ${mode}`)).toBeVisible();
+    await dropAtEnd(page, `Walked ${mode}`, "lost");
+    await expect(column(page, "lost").locator(`[data-deal="Walked ${mode}"]`)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+  });
+}
 
 async function tabThrough(page: Page, presses: number) {
   const reached = new Set<string>();
@@ -81,28 +94,38 @@ async function tabThrough(page: Page, presses: number) {
   return reached;
 }
 
-test("every control can be reached by Tab and shows a focus ring", async ({ page }) => {
-  await page.goto("/organizations");
-  await expect(page.locator("tbody tr").first()).toBeVisible();
-  const table = await tabThrough(page, 18);
-  for (const name of ["A Dashboard", "A Deals", "BUTTON Add organization", "INPUT Search organizations", "BUTTON Name"]) {
-    expect([...table], name).toContain(name);
-  }
-  expect([...table].some((name) => name.startsWith("BUTTON Edit "))).toBe(true);
-  expect([...table].some((name) => name.startsWith("BUTTON Delete "))).toBe(true);
+for (const mode of MODES) {
+  test(`in ${mode} mode, every control can be reached by Tab and shows a focus ring`, async ({ page }) => {
+    await openIn(page, mode);
+    await page.goto("/organizations");
+    await expect(page.locator("tbody tr").first()).toBeVisible();
+    const table = await tabThrough(page, 19);
+    for (const name of [
+      "A Dashboard",
+      "A Deals",
+      "BUTTON Dark mode",
+      "BUTTON Add organization",
+      "INPUT Search organizations",
+      "BUTTON Name",
+    ]) {
+      expect([...table], name).toContain(name);
+    }
+    expect([...table].some((name) => name.startsWith("BUTTON Edit "))).toBe(true);
+    expect([...table].some((name) => name.startsWith("BUTTON Delete "))).toBe(true);
 
-  await page.goto("/");
-  await expect(page.getByTestId("follow-up").first()).toBeVisible();
-  const dashboard = await tabThrough(page, 16);
-  expect([...dashboard].some((name) => name.startsWith("INPUT Mark "))).toBe(true);
-  expect([...dashboard]).toContain("A Open the pipeline");
+    await page.goto("/");
+    await expect(page.getByTestId("follow-up").first()).toBeVisible();
+    const dashboard = await tabThrough(page, 16);
+    expect([...dashboard].some((name) => name.startsWith("INPUT Mark "))).toBe(true);
+    expect([...dashboard]).toContain("A Open the pipeline");
 
-  await page.goto("/pipeline");
-  await expect(page.locator("[data-deal]").first()).toBeVisible();
-  const board = await tabThrough(page, 10);
-  expect([...board].some((name) => name.startsWith("BUTTON Add deal to "))).toBe(true);
-  expect([...board].some((name) => name.startsWith("A $"))).toBe(true);
-});
+    await page.goto("/pipeline");
+    await expect(page.locator("[data-deal]").first()).toBeVisible();
+    const board = await tabThrough(page, 10);
+    expect([...board].some((name) => name.startsWith("BUTTON Add deal to "))).toBe(true);
+    expect([...board].some((name) => name.startsWith("A $"))).toBe(true);
+  });
+}
 
 /** Opens the dashboard from another screen and records the revenue line on every frame while it mounts. */
 async function lineFrames(page: Page) {

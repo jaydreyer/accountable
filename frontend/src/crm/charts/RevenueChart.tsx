@@ -6,7 +6,18 @@ import { ChartTooltip } from "./ChartTooltip";
 import { REVENUE_MARGIN, revenueEdges, useSize } from "./geometry";
 import { MonthsTable } from "./MonthsTable";
 
-const AXIS_TEXT = { fill: "var(--color-ink)", fontSize: 12, fontFamily: "var(--font-mono)", fontWeight: 500 };
+const AXIS_TEXT = { fontSize: 12, fontFamily: "var(--font-mono)", fontWeight: 500 };
+// The month labels always sit on the Sea Green fill.
+const MONTH_TEXT = { ...AXIS_TEXT, fill: "var(--color-on-bright)" };
+// The money labels can sit on the fill or above it, so a halo keeps them readable on both in dark mode.
+const MONEY_TEXT = {
+  ...AXIS_TEXT,
+  fill: "var(--color-ink)",
+  stroke: "var(--color-label-halo)",
+  strokeWidth: 3,
+  strokeLinejoin: "round" as const,
+  paintOrder: "stroke",
+};
 
 function niceTop(value: number) {
   const power = 10 ** Math.floor(Math.log10(value));
@@ -37,7 +48,7 @@ type TickProps = { x?: number; y?: number; payload?: { value: number } };
 
 function MoneyTick({ x = 0, y = 0, payload }: TickProps) {
   return (
-    <text x={x + 6} y={y - 5} textAnchor="end" style={AXIS_TEXT}>
+    <text x={x + 6} y={y - 5} textAnchor="end" style={MONEY_TEXT}>
       {shortMoney(payload?.value ?? 0)}
     </text>
   );
@@ -47,7 +58,7 @@ type DotProps = { cx?: number; cy?: number; payload?: Row };
 
 function EndDot({ cx, cy, payload }: DotProps) {
   if (!payload?.current || cx === undefined || cy === undefined) return null;
-  return <circle cx={cx} cy={cy} r={5} fill="var(--color-ink)" stroke="#fff" strokeWidth={2} />;
+  return <circle cx={cx} cy={cy} r={5} fill="var(--color-on-bright)" stroke="var(--color-panel)" strokeWidth={2} />;
 }
 
 export function RevenueChart({ months }: { months: Dashboard["months"] }) {
@@ -104,7 +115,7 @@ export function RevenueChart({ months }: { months: Dashboard["months"] }) {
               mirror
               axisLine={false}
               tickLine={false}
-              tick={AXIS_TEXT}
+              tick={MONTH_TEXT}
               interval={0}
             />
             <YAxis
@@ -131,7 +142,7 @@ export function RevenueChart({ months }: { months: Dashboard["months"] }) {
             <Line
               type="linear"
               dataKey="solid"
-              stroke="var(--color-ink)"
+              stroke="var(--color-on-bright)"
               strokeWidth={2}
               dot={false}
               activeDot={false}
@@ -140,7 +151,7 @@ export function RevenueChart({ months }: { months: Dashboard["months"] }) {
             <Line
               type="linear"
               dataKey="dashed"
-              stroke="var(--color-ink)"
+              stroke="var(--color-on-bright)"
               strokeWidth={2}
               strokeDasharray="4 4"
               dot={<EndDot />}

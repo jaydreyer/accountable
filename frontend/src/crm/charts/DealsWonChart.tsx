@@ -92,14 +92,14 @@ export function DealsWonChart({ months }: { months: Dashboard["months"] }) {
             tickLine={false}
             tick={AXIS_TEXT}
           />
-          <Tooltip content={<Tip months={months} />} cursor={{ fill: "var(--color-page)" }} />
+          <Tooltip content={<Tip months={months} />} cursor={{ fill: "var(--color-hover)" }} />
           <Bar
             dataKey="deals"
             barSize={13}
             radius={[4, 4, 0, 0]}
             isAnimationActive={false}
             shape={(props: BarShapeProps) => (
-              <Rectangle {...props} fill={props.index === last ? "var(--color-bar-soft)" : "var(--color-ink)"} />
+              <Rectangle {...props} fill={props.index === last ? "var(--color-bar-soft)" : "var(--color-won)"} />
             )}
           >
             <LabelList dataKey="deals" content={soFar} />
