@@ -212,3 +212,12 @@ Accountable has only been run on a Mac. It's built to work the same on Windows a
 `npm test` runs the type check and every test: backend, frontend and end-to-end. It takes about two minutes on a 10-core Mac, and ends with a short summary. It keeps going if one part fails, names what failed at the end, and exits with an error. A leftover `.only` in a test also counts as a failure, because it would quietly skip other tests. It uses its own temporary databases, so it never touches your data.
 
 The end-to-end tests run side by side, using a number of workers chosen from your computer's cores and memory, so a smaller computer runs fewer at once and takes longer. To set the number yourself, for example while the computer is busy, run `ACCOUNTABLE_TEST_WORKERS=2 npm test`. The speed tests always run last and alone, so their timings are fair.
+
+## Subagents
+
+Two project subagents live in `.claude/agents/`, built on the `subagents` branch:
+
+- **reviewer** (Sonnet) reviews the current branch against `docs/REVIEW.md` and reports findings by severity. It has Read, Grep, Glob and Bash, and a hook, `.claude/hooks/reviewer-read-only.mjs`, lets its Bash run only commands that read, such as `git diff`, `git log`, `git show`, `git grep`, `grep`, `cat`, `ls` and `find`. Redirects into files, command substitution, `sed -i`, `find -exec` and anything not on its list are blocked.
+- **ui-check** (Sonnet) opens the running app with the Playwright MCP server, takes a screenshot of every page in both modes, checks each against the brand skill and `docs/spec.md`, and reports what's broken or off-brand. It has no tools that edit files, saves its screenshots in `.playwright-mcp/`, which git ignores, and doesn't save anything in the app.
+
+Claude Code loads new subagents when a session starts, and the reviewer's hook only runs once the folder is trusted.
