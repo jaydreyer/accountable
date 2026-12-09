@@ -140,6 +140,23 @@ The first CI runs turned up two problems, both fixed:
 - **A unit test ran out of time.** "can be read to the end however long it is" in `Timeline.test.tsx` reads ten pages, which took over Vitest's 5s default on the runner. That test alone now has 20s.
 - **Dragging the last card of a column could scroll it a few pixels.** While a card was dragged, its hidden place slid down with the cards it passed, past the end of a column that fit, so the column had room to scroll. With the pointer still in the bottom 20% of the column, auto-scroll moved it 4 to 9px. That made "within a column, only the cards it passes move" fail about one run in twenty on a Mac under load, and on CI. Now the dragged card's hidden place never moves. A new end-to-end test checks that the column can't scroll, and fails every time without the fix.
 
+## Ideas for later
+
+From a walk through the running app with the sample data, in both modes, at 1440 by 900. None of these are planned yet.
+
+- **Narrow windows:** below 1280px the dashboard's panels overlap and the revenue chart's month labels pile on top of each other. Scrolling sideways would be better than overlapping.
+- **Deals opens on old news:** the Deals table starts sorted by close date with the oldest first, so the first screen is January's won and lost deals. Open deals, soonest close date first, would be more useful.
+- **A stage filter on Deals:** Contacts has buttons to filter by status, but Deals has nothing similar for stages, apart from links from the dashboard.
+- **Email and phone as links:** contact emails and phone numbers are plain text in the table and on the record page. They could open the mail app or dial.
+- **Cut-off emails:** the Contacts table cuts most email addresses off at 1440px wide, so the column could be wider.
+- **All follow-ups in one place:** the dashboard lists 6 overdue and 10 upcoming in a small scrolling panel, and there's no page that lists them all.
+- **Search everything:** a search box in the top bar that finds organizations, contacts and deals at once.
+- **Fix a late deal in one step:** a late deal's close date can only be moved through the full Edit form. A quick "move close date" on the deal page or its card would help.
+- **Won and Lost keep growing:** the Pipeline's Won column already holds 32 deals from all time. Showing this quarter by default, with a way to see older ones, would keep it short.
+- **Find a card on the Pipeline:** there's no search or filter on the board, such as by organization.
+- **Timeline filter:** busy contact pages mix calls, emails, notes and stage changes. A filter by type would make them easier to scan.
+- **Heavy chart labels in dark mode:** the black outline on the revenue chart's money labels looks heavy on the Sea Green fill. Midnight text with no outline, where a label sits on the fill, might read more cleanly.
+
 ## Running Accountable
 
 This runs on your own computer, and nothing you enter leaves it.
