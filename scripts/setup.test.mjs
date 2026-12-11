@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -14,6 +15,7 @@ import {
   missingSettingsMessage,
   needsInstall,
   nodeProblem,
+  stopIfTaken,
   testSignInEnv,
   uvProblem,
   withoutSupabase,
@@ -191,5 +193,49 @@ describe("testSignInEnv", () => {
       SUPABASE_URL: "http://127.0.0.1:8123/test-auth",
       SUPABASE_PUBLISHABLE_KEY: "test-sign-in",
     });
+  });
+});
+
+/** Holds a free port on one address, as another app would. */
+async function holdPort(host) {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, host, resolve));
+  return { port: server.address().port, release: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+describe("stopIfTaken", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function watchStop() {
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    return { exit, error };
+  }
+
+  it("carries on when the port is free", async () => {
+    const held = await holdPort("127.0.0.1");
+    await held.release();
+    const { exit } = watchStop();
+    await stopIfTaken(held.port);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("stops with a plain message when another app holds the port", async () => {
+    const held = await holdPort("127.0.0.1");
+    const { exit, error } = watchStop();
+    await stopIfTaken(held.port);
+    await held.release();
+    expect(error).toHaveBeenCalledWith(`Port ${held.port} is in use. Is Accountable already running?`);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("stops when the port is taken only on the other local address", async () => {
+    const held = await holdPort("::1");
+    const { exit } = watchStop();
+    await stopIfTaken(held.port);
+    await held.release();
+    expect(exit).toHaveBeenCalledWith(1);
   });
 });

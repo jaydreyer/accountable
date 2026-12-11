@@ -35,6 +35,7 @@ Every color lives in `styles.css` as a token with a light value and a dark value
 | Slot | Sea Mist at 50% | `#1B3A45` | The pale slot that shows where a dragged card will land |
 | Rule | `#CDD8DB` Sea Mist | `#8AA4AD` | The underline under text links, which turns to ink on hover, the funnel's dotted leader lines, and the scrollbars of the dashboard's lists |
 | Label halo | None | `#000000` | The outline around the revenue chart's money labels |
+| Float edge | None | `#1B3A45` | A 1px edge round the pickers, the search list and the user menu, because their shadow can't show on a black panel |
 | Backdrop | Midnight at 40% | Black at 60% | Behind dialogs |
 | Shadow | Midnight at 18% to 24% | Black at 50% to 60% | The dragged card, dialogs, pickers, the search list, the user menu and chart tooltips |
 

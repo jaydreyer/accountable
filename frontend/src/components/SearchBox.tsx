@@ -75,6 +75,13 @@ export function SearchBox({ label, text, onTextChange, results, failed }: Props)
   const wanted = text.trim();
   const groups = results?.groups.filter((group) => group.matches.length > 0) ?? [];
   const current = results !== undefined && results.text === wanted;
+  const listOpen = open && wanted !== "";
+
+  // cmdk always marks its input as expanded and overrides any aria-expanded passed to it,
+  // so the box says whether the list is open by setting the attribute itself.
+  useEffect(() => {
+    input.current?.setAttribute("aria-expanded", String(listOpen));
+  }, [listOpen]);
 
   function type(value: string) {
     onTextChange(value);
@@ -102,7 +109,7 @@ export function SearchBox({ label, text, onTextChange, results, failed }: Props)
       onKeyDown={onKeyDown}
       className="flex-none"
     >
-      <Popover.Root open={open && wanted !== ""} onOpenChange={setOpen}>
+      <Popover.Root open={listOpen} onOpenChange={setOpen}>
         <Popover.Anchor asChild>
           <div ref={anchor} className="relative w-[280px]">
             <Search
@@ -130,7 +137,7 @@ export function SearchBox({ label, text, onTextChange, results, failed }: Props)
           onInteractOutside={(event) => {
             if (anchor.current?.contains(event.target as Node)) event.preventDefault();
           }}
-          className="z-50 w-[440px] rounded-control bg-panel p-1.5 shadow-(--shadow-picker)"
+          className="z-50 w-[440px] rounded-control bg-panel p-1.5 ring-1 ring-float-edge shadow-(--shadow-picker)"
         >
           <Command.List className="max-h-[calc(var(--radix-popover-content-available-height)-16px)] overflow-y-auto">
             {failed && <p className="px-2.5 py-2 text-muted">Couldn&apos;t search. Try again.</p>}

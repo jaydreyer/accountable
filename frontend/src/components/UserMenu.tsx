@@ -37,7 +37,7 @@ export function UserMenu({ person, theme, onThemeChange, onSignOut }: Props) {
         <DropdownMenu.Content
           align="end"
           sideOffset={6}
-          className="z-50 min-w-[240px] rounded-control bg-panel p-1.5 text-ink shadow-(--shadow-picker)"
+          className="z-50 min-w-[240px] rounded-control bg-panel p-1.5 ring-1 ring-float-edge text-ink shadow-(--shadow-picker)"
         >
           <div className="px-2.5 py-1.5">
             <div>{person?.name}</div>

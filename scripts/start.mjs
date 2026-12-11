@@ -3,7 +3,16 @@
 
 import path from "node:path";
 
-import { ROOT, loadEnv, missingSettings, missingSettingsMessage, runSync, setup, start } from "./setup.mjs";
+import {
+  ROOT,
+  loadEnv,
+  missingSettings,
+  missingSettingsMessage,
+  runSync,
+  setup,
+  start,
+  stopIfTaken,
+} from "./setup.mjs";
 
 const PORT = 8765;
 
@@ -14,6 +23,8 @@ if (missing.length > 0) {
   console.error(missingSettingsMessage(missing).replace("npm run dev:local", "npm run dev:local, which doesn't build"));
   process.exit(1);
 }
+// Before the build, so a second copy stops at once rather than after building.
+await stopIfTaken(PORT);
 
 console.log("Building the frontend.");
 const vite = path.join(ROOT, "node_modules", "vite", "bin", "vite.js");

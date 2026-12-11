@@ -3,6 +3,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -106,6 +107,22 @@ export function start(name, args, options = {}) {
 export function runSync(name, args, options = {}) {
   const [command, commandArgs] = commandFor(name, args);
   return spawnSync(command, commandArgs, { cwd: ROOT, stdio: "inherit", ...options });
+}
+
+// "localhost" can reach either address, so another app on ::1 would take the
+// browser's requests even though 127.0.0.1 looks free.
+function portIsFree(port, host) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", (error) => resolve(error.code !== "EADDRINUSE"));
+    server.listen(port, host, () => server.close(() => resolve(true)));
+  });
+}
+
+/** Stops with a plain message if another app holds the port, so the start never ends in a server's own error. */
+export async function stopIfTaken(port) {
+  const free = (await portIsFree(port, "127.0.0.1")) && (await portIsFree(port, "::1"));
+  if (!free) stop(`Port ${port} is in use. Is Accountable already running?`);
 }
 
 function timeOf(file) {

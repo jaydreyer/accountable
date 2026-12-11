@@ -1,33 +1,23 @@
 // npm run dev: setup, the settings, port check, both servers, then the address.
 // npm run dev:local passes --local: data/accountable.db and the test sign-in, whatever .env holds.
 
-import net from "node:net";
 import path from "node:path";
 
-import { ROOT, loadEnv, missingSettings, missingSettingsMessage, setup, start, testSignInEnv } from "./setup.mjs";
+import {
+  ROOT,
+  loadEnv,
+  missingSettings,
+  missingSettingsMessage,
+  setup,
+  start,
+  stopIfTaken,
+  testSignInEnv,
+} from "./setup.mjs";
 
 const webPort = Number(process.env.ACCOUNTABLE_WEB_PORT ?? 5173);
 const apiPort = Number(process.env.ACCOUNTABLE_API_PORT ?? 8765);
 const READY_TIMEOUT_MS = 60_000;
 const local = process.argv.includes("--local");
-
-// "localhost" can reach either address, so another app on ::1 would take the
-// browser's requests even though 127.0.0.1 looks free.
-function portIsFree(port, host) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once("error", (error) => resolve(error.code !== "EADDRINUSE"));
-    server.listen(port, host, () => server.close(() => resolve(true)));
-  });
-}
-
-async function stopIfTaken(port) {
-  const free = (await portIsFree(port, "127.0.0.1")) && (await portIsFree(port, "::1"));
-  if (!free) {
-    console.error(`Port ${port} is in use. Is Accountable already running?`);
-    process.exit(1);
-  }
-}
 
 // Any reply counts, because the API refuses a request with no token.
 async function answers(url) {

@@ -30,7 +30,7 @@ The data model, the sample data, where the data lives, and the commands that run
 - **C5.** After `npm run empty`, every screen still works and invites the first record.
 - **C6.** Both commands are safe to run while the app is running, here or on Render. A refresh shows the result.
 - **C7.** `npm run dev:local` starts the app on `data/accountable.db` with the test sign-in (see [Test sign-in](sign-in.md#test-sign-in)), whatever `.env` holds. It's for trying things out without touching the team's data, and it's what ui-check runs against.
-- **C8.** `npm start` builds the frontend and runs the app the way Render runs it: one FastAPI server serving the built frontend and the API at `http://localhost:8765`, on the Supabase database named in `.env`.
+- **C8.** `npm start` builds the frontend and runs the app the way Render runs it: one FastAPI server serving the built frontend and the API at `http://localhost:8765`, on the Supabase database named in `.env`. If port 8765 is taken, it stops before building and says "Port 8765 is in use. Is Accountable already running?", as `npm run dev` does.
 
 ## Data model
 

@@ -37,6 +37,11 @@
   --color-label-halo: transparent;
   /* The user menu's button, with the initials in On bright fill. The same in both modes. */
   --color-avatar: #ffc145;
+  /*
+   * The thin edge round the pickers, the search list and the user menu. None in light mode,
+   * where their shadow shows. In dark mode a shadow can't show on a black panel, so they get one.
+   */
+  --color-float-edge: transparent;
 
   --shadow-tooltip: 0 6px 20px rgba(7, 59, 76, 0.18);
   --shadow-picker: 0 8px 28px rgba(7, 59, 76, 0.2);
@@ -94,6 +99,7 @@
     --color-rule: #8aa4ad;
     --color-backdrop: color-mix(in oklab, #000000 60%, transparent);
     --color-label-halo: #000000;
+    --color-float-edge: #1b3a45;
 
     --shadow-tooltip: 0 6px 20px rgba(0, 0, 0, 0.5);
     --shadow-picker: 0 8px 28px rgba(0, 0, 0, 0.5);

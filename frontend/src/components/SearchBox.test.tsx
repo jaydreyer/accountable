@@ -148,6 +148,15 @@ describe("the search box", () => {
     expect(document.activeElement).toBe(box);
   });
 
+  it("tells screen readers whether its list is open", async () => {
+    const box = show(FOUND);
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    await user().type(box, "harb");
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    await user().keyboard("{Escape}");
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("puts the cursor in the box on /", async () => {
     const box = show(FOUND);
     await user().keyboard("/");
