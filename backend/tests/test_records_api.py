@@ -536,6 +536,14 @@ def test_the_largest_value_is_allowed_and_one_more_is_not(api, linked):
     assert api.get("/api/dashboard").json()["open_pipeline"] == limit
 
 
+def test_an_organizations_open_value_can_pass_32_bits(api, linked):
+    organization, contact = linked
+    for _ in range(3):
+        api.post(DEALS, json=new_deal(organization, contact, value=1_000_000_000_000))
+    row = next(row for row in api.get(ORGS).json() if row["id"] == organization)
+    assert row["open_value"] == 3_000_000_000_000
+
+
 @pytest.mark.parametrize(
     "path, field",
     [
@@ -652,6 +660,37 @@ def test_editing_changes_only_who_last_changed_it(api, linked, kind, change):
     assert reply["created_by_name"] == "Alex Rivera"
     assert reply["updated_by_name"] == "jordan@accountable.test"
     assert reply["updated_at"] > reply["created_at"]
+
+
+def test_deleting_an_organization_records_who_blanked_its_links(api, linked):
+    organization, contact = linked
+    deal = api.post(DEALS, json=new_deal(organization, contact)).json()["id"]
+    by_alex = api.post(CONTACTS, json={"name": "Sam", "organization_id": organization}).json()["id"]
+    before = api.get(f"{CONTACTS}/{by_alex}").json()["updated_at"]
+
+    assert api.delete(f"{ORGS}/{organization}", headers=signed_in_as(JORDAN)).status_code == 204
+
+    for path in (f"{CONTACTS}/{by_alex}", f"{DEALS}/{deal}"):
+        reply = api.get(path).json()
+        assert reply["organization_id"] is None, path
+        assert reply["created_by_name"] == "Alex Rivera", path
+        assert reply["updated_by_name"] == "jordan@accountable.test", path
+    assert api.get(f"{CONTACTS}/{by_alex}").json()["updated_at"] > before
+
+
+def test_deleting_a_contact_records_who_blanked_their_deals_main_contact(api, linked):
+    organization, _ = linked
+    contact = api.post(CONTACTS, json={"name": "Sam", "organization_id": organization}).json()["id"]
+    deal = api.post(DEALS, json=new_deal(organization, contact)).json()["id"]
+    untouched = api.post(DEALS, json=new_deal(organization, linked[1], name="Someone else's")).json()["id"]
+
+    assert api.delete(f"{CONTACTS}/{contact}", headers=signed_in_as(JORDAN)).status_code == 204
+
+    reply = api.get(f"{DEALS}/{deal}").json()
+    assert reply["main_contact_id"] is None
+    assert reply["updated_by_name"] == "jordan@accountable.test"
+    assert reply["updated_at"] > reply["created_at"]
+    assert api.get(f"{DEALS}/{untouched}").json()["updated_by_name"] == "Alex Rivera"
 
 
 def test_sample_records_have_no_one_recorded(api, make):

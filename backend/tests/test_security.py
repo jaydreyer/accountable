@@ -100,7 +100,7 @@ def built(tmp_path, monkeypatch, database):
     return TestClient(app, base_url=LOCAL)
 
 
-@pytest.mark.parametrize("path", ["/", "/deals/12", "/organizations", "/no-such-page"])
+@pytest.mark.parametrize("path", ["/", "/index.html", "/deals/12", "/organizations", "/no-such-page"])
 def test_every_address_gets_the_built_page_with_its_policy(built, path):
     reply = built.get(path)
     assert reply.status_code == 200
@@ -114,6 +114,8 @@ def test_every_address_gets_the_built_page_with_its_policy(built, path):
     assert policy["frame-ancestors"] == "'none'"
     assert reply.headers["x-frame-options"] == "DENY"
     assert reply.headers["x-content-type-options"] == "nosniff"
+    assert reply.headers["referrer-policy"] == "no-referrer"
+    assert reply.headers["cache-control"] == "no-cache"
 
 
 def test_built_files_are_served_by_name(built):

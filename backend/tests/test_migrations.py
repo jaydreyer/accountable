@@ -215,6 +215,45 @@ def test_an_upgraded_database_never_reuses_an_id(older_database):
     assert added > newest
 
 
+@pytest.fixture
+def database_at_0002(tmp_path, monkeypatch):
+    """A database whose ids are already kept, as one made before people were added."""
+    path = tmp_path / "at-0002.db"
+    monkeypatch.setenv("ACCOUNTABLE_DB", str(path))
+    db.dispose()
+    db._upgrade(path, "0002")
+    yield path
+    db.dispose()
+
+
+def add_organization(name: str) -> int:
+    with db.writing() as conn:
+        return conn.execute(insert(organizations).values(name=name).returning(organizations.c.id)).scalar_one()
+
+
+def test_upgrading_never_gives_out_the_id_of_a_record_deleted_before_it(database_at_0002):
+    add_organization("Kept")
+    deleted = add_organization("Deleted before the upgrade")
+    with db.writing() as conn:
+        conn.execute(delete(organizations).where(organizations.c.id == deleted))
+    db.dispose()
+
+    db.prepare_database(nothing)
+
+    assert add_organization("Added after the upgrade") > deleted
+
+
+def test_upgrading_an_emptied_table_never_gives_out_an_old_id(database_at_0002):
+    deleted = add_organization("The only one")
+    with db.writing() as conn:
+        conn.execute(delete(organizations))
+    db.dispose()
+
+    db.prepare_database(nothing)
+
+    assert add_organization("Added after the upgrade") > deleted
+
+
 def test_the_delete_rules_still_work_after_an_upgrade(older_database):
     db.prepare_database(nothing)
 

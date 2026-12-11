@@ -6,9 +6,9 @@ The search box in the top bar, which finds any organization, contact or deal by 
 
 - **L1.** A search box in the top bar, on every signed-in screen, including the not-found pages, finds organizations, contacts and deals by any part of their name, in any case. "harb" finds Harbor & Pine, and so does "PINE".
 - **L2.** Matches appear in a list under the box as you type, grouped as Organizations, Contacts and Deals, with up to 5 in each group. Names that start with what was typed come first, then the rest, each part in name order. A group with no matches is left out.
-- **L3.** A group with more matches than it shows ends with "Search all contacts for "harb"", which opens that table with its search box filled in (T4).
+- **L3.** A group with more matches than it shows ends with "Search all contacts for "harb"", which opens that table with its search box filled in (T4). The table's search folds case the same way, so it shows every match the list counted.
 - **L4.** Picking a match opens its record, then clears and closes the search.
-- **L5.** It all works by keyboard: the arrow keys move through the matches across the groups, Enter opens the highlighted one, which is the first until another is chosen, and Escape clears the box and closes the list. Pressing `/` anywhere outside a text field puts the cursor in the box.
+- **L5.** It all works by keyboard: the arrow keys move through the matches across the groups, Enter opens the highlighted one, which is the first until another is chosen, and Escape clears the box and closes the list. While a newer search is on its way, the last one's matches stay in view, faded, and can't be chosen. Pressing `/` anywhere outside a text field puts the cursor in the box.
 - **L6.** Nothing matching says "No matches for "harb"." A search that fails says "Couldn't search. Try again." in the list, and what's typed stays.
 - **L7.** Search works the same on SQLite and Postgres, including for names with accented letters.
 

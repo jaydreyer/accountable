@@ -89,6 +89,39 @@ def test_yes_flag_skips_the_question(with_records, monkeypatch):
 
 
 @pytest.mark.parametrize("command", ["seed", "empty"])
+def test_a_record_added_while_deciding_is_shown_and_asked_about_again(with_records, make, monkeypatch, capsys, command):
+    replies = iter(["yes", "no"])
+
+    def a_teammate_adds_one_while_we_decide(_prompt):
+        reply = next(replies)
+        if reply == "yes":
+            make.organization(name="Added while deciding")
+        return reply
+
+    monkeypatch.setattr("builtins.input", a_teammate_adds_one_while_we_decide)
+    assert cli.main([command]) == 1
+    output = capsys.readouterr().out
+    assert "1 organization, 1 contact" in output
+    assert "Someone changed the records while you were deciding" in output
+    assert "2 organizations, 1 contact" in output
+    assert counts()["organizations"] == 2  # Still there: the second answer was no.
+
+
+def test_a_record_added_while_deciding_is_wiped_only_after_a_second_yes(with_records, make, monkeypatch):
+    replies = iter(["yes", "yes"])
+    added = []
+
+    def a_teammate_adds_one_while_we_decide(_prompt):
+        if not added:
+            added.append(make.organization(name="Added while deciding"))
+        return next(replies)
+
+    monkeypatch.setattr("builtins.input", a_teammate_adds_one_while_we_decide)
+    assert cli.main(["empty"]) == 0
+    assert counts() == EMPTY
+
+
+@pytest.mark.parametrize("command", ["seed", "empty"])
 def test_works_with_the_apps_connection_open(with_records, command):
     with db.engine().connect() as appconnection:
         appconnection.execute(select(organizations)).all()

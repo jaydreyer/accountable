@@ -24,7 +24,8 @@ depends_on = None
 RECORDS = ["organizations", "contacts", "deals", "activities"]
 EVERY_TABLE = [*RECORDS, "stage_changes", "users", "alembic_version"]
 # SQLite rebuilds each table to add a foreign key, and would otherwise drop the
-# setting that stops it reusing ids.
+# setting that stops it reusing ids. keeping_id_counters keeps the highest id each
+# has given out, which the rebuild would otherwise forget.
 KEEP_IDS = {"sqlite_autoincrement": True}
 
 
@@ -39,20 +40,22 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_users")),
         **KEEP_IDS,
     )
-    for table in RECORDS:
-        with op.batch_alter_table(table, table_kwargs=KEEP_IDS) as batch_op:
-            for column in ("created_by", "updated_by"):
-                batch_op.add_column(sa.Column(column, sa.Text(), nullable=True))
-                batch_op.create_foreign_key(batch_op.f(f"fk_{table}_{column}_users"), "users", [column], ["id"])
-                batch_op.create_index(batch_op.f(f"ix_{table}_{column}"), [column], unique=False)
+    with db.keeping_id_counters(op.get_bind(), RECORDS):
+        for table in RECORDS:
+            with op.batch_alter_table(table, table_kwargs=KEEP_IDS) as batch_op:
+                for column in ("created_by", "updated_by"):
+                    batch_op.add_column(sa.Column(column, sa.Text(), nullable=True))
+                    batch_op.create_foreign_key(batch_op.f(f"fk_{table}_{column}_users"), "users", [column], ["id"])
+                    batch_op.create_index(batch_op.f(f"ix_{table}_{column}"), [column], unique=False)
     db.enable_row_level_security(op.get_bind(), EVERY_TABLE)
 
 
 def downgrade() -> None:
-    for table in RECORDS:
-        with op.batch_alter_table(table, table_kwargs=KEEP_IDS) as batch_op:
-            for column in ("created_by", "updated_by"):
-                batch_op.drop_index(batch_op.f(f"ix_{table}_{column}"))
-                batch_op.drop_constraint(batch_op.f(f"fk_{table}_{column}_users"), type_="foreignkey")
-                batch_op.drop_column(column)
+    with db.keeping_id_counters(op.get_bind(), RECORDS):
+        for table in RECORDS:
+            with op.batch_alter_table(table, table_kwargs=KEEP_IDS) as batch_op:
+                for column in ("created_by", "updated_by"):
+                    batch_op.drop_index(batch_op.f(f"ix_{table}_{column}"))
+                    batch_op.drop_constraint(batch_op.f(f"fk_{table}_{column}_users"), type_="foreignkey")
+                    batch_op.drop_column(column)
     op.drop_table("users")

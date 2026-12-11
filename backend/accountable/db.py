@@ -22,12 +22,16 @@ from sqlalchemy import (
     Engine,
     MetaData,
     Select,
+    column,
     create_engine,
     event,
     func,
+    insert,
     inspect,
     make_url,
     select,
+    table,
+    update,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -161,6 +165,33 @@ def enable_row_level_security(connection: Connection, table_names: list[str]) ->
         return
     for name in table_names:
         connection.execute(row_level_security(name))
+
+
+# Where SQLite keeps the highest id each AUTOINCREMENT table has ever given out.
+_sqlite_sequence = table("sqlite_sequence", column("name"), column("seq"))
+
+
+@contextmanager
+def keeping_id_counters(connection: Connection, table_names: list[str]) -> Generator[None]:
+    """Keeps each table's highest id ever given out across a SQLite table rebuild.
+
+    A rebuild copies the rows into a new table, whose counter then starts from the
+    highest id still there, so the id of a record deleted before it would be given
+    out again. Postgres never rebuilds a table, so there this does nothing.
+    """
+    if connection.dialect.name != "sqlite":
+        yield
+        return
+    names = _sqlite_sequence.c.name
+    rows = connection.execute(select(names, _sqlite_sequence.c.seq).where(names.in_(table_names)))
+    saved = {row.name: row.seq for row in rows}
+    yield
+    for name, highest in saved.items():
+        current = connection.execute(select(_sqlite_sequence.c.seq).where(names == name)).scalar_one_or_none()
+        if current is None:
+            connection.execute(insert(_sqlite_sequence).values(name=name, seq=highest))
+        elif current < highest:
+            connection.execute(update(_sqlite_sequence).where(names == name).values(seq=highest))
 
 
 def _migrate(connection: Connection, revision: str = "head") -> None:

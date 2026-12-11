@@ -196,6 +196,12 @@ Run ui-check against `npm run dev:local`. Then the full check by hand from `qual
 
   Mitigation: keep every query in SQLAlchemy Core, read each migration for dialect-specific calls, and have the project owner run `npm start` against Supabase at the end of each phase.
 - **Row level security needs a statement SQLAlchemy Core has no construct for.** `ALTER TABLE … ENABLE ROW LEVEL SECURITY` is written as a SQLAlchemy `DDL` string in `db.py`. The project owner agreed this one exception to STANDARDS' rule against raw SQL on 2026-12-10. It stays the only SQL string in the code, it runs on Postgres only, and a test compiles it for the Postgres dialect. The by-hand check against Supabase confirms it took effect.
+- **Supabase and Render go against STANDARDS' rule against reaching outside the computer.** C2 needs an internet connection, and STANDARDS forbids requests to the internet and any loosening of the local-only security. The project owner agreed this exception on 2026-12-10, and it covers only these:
+  - The browser signs in through Supabase Auth at `SUPABASE_URL`, and the content security policy adds that origin to `connect-src` and nothing else.
+  - The backend reads and writes the team's data in Postgres at `DATABASE_URL`, and fetches Supabase's public keys from `SUPABASE_URL`.
+  - The app is hosted on Render, so the trusted hosts add `RENDER_EXTERNAL_HOSTNAME` when Render sets it.
+
+  Everything else in the rule still holds: no fonts, scripts or other requests from the internet. `npm run dev:local` and the tests remove the three settings and use the test sign-in, so they never reach Supabase or anywhere else.
 - **supabase-js may call parts of Supabase Auth the stand-in doesn't serve.** It would show as a console error or an outside request, which fails every end-to-end test. Mitigation: read supabase-js's current docs through Context7 before writing the stand-in, and match its replies to Supabase Auth's shapes.
 - **One end-to-end sign-in per worker.** A saved session that runs out mid-run would sign tests out. The stand-in's tokens last an hour, longer than a run, and the browser storage is per worker because each worker has its own port.
 - **Unit tests under a second.** Making a key pair is slow. It's made once per run in `conftest.py`, and signing one token takes well under a millisecond. The conftest check and Vitest's `testTimeout` catch any slow test as soon as it's written.

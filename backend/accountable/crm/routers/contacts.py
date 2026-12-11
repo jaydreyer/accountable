@@ -89,9 +89,15 @@ def edit_contact(
 
 
 @router.delete("/{contact_id}", status_code=204)
-def delete_contact(contact_id: schemas.PathId) -> None:
+def delete_contact(contact_id: schemas.PathId, person: users.SignedIn) -> None:
     with db.writing() as conn:
         _get(conn, contact_id)
+        # Blanking the main contact changes the deal, so it records who did it and when (U11).
+        conn.execute(
+            update(deals)
+            .where(deals.c.main_contact_id == contact_id)
+            .values(main_contact_id=None, updated_by=person.id)
+        )
         conn.execute(delete(contacts).where(contacts.c.id == contact_id))
 
 

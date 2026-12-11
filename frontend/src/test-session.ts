@@ -11,6 +11,8 @@ export const TEST_TOKEN = "test-access-token";
 
 export const fakeAuth = {
   session: { access_token: TEST_TOKEN } as FakeSession | null,
+  /** Set to make getSession fail as a renewal does with no connection: the session stays kept. */
+  sessionError: null as Error | null,
   listeners: new Set<Listener>(),
   /** What the next sign-in answers. A function can wait or throw. */
   signInReply: (): Promise<SignInReply> =>
@@ -28,6 +30,7 @@ export function resetFakeAuth() {
   fakeAuth.signInReply = () => Promise.resolve({ data: { session: { access_token: TEST_TOKEN } }, error: null });
   fakeAuth.signIns = [];
   fakeAuth.signOuts = [];
+  fakeAuth.sessionError = null;
   fakeAuth.session = { access_token: TEST_TOKEN };
   fakeAuth.emit("SIGNED_IN");
 }
@@ -56,6 +59,7 @@ export const supabaseStub = {
         return { data: { subscription: { unsubscribe: () => fakeAuth.listeners.delete(listener) } } };
       },
       async getSession() {
+        if (fakeAuth.sessionError) return { data: { session: null }, error: fakeAuth.sessionError };
         return { data: { session: fakeAuth.session }, error: null };
       },
       async signInWithPassword(credentials: { email: string; password: string }) {

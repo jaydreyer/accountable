@@ -9,9 +9,9 @@ Signing in and out, who can use Accountable, the record of who added and last ch
 - **U1.** Signed out, every address shows the sign-in screen in place of the page, with no top bar. After signing in, the page at that address opens, so a link someone shared still lands where it points.
 - **U2.** The sign-in screen asks for an email and a password, and signs in through Supabase Auth. There's no sign-up, magic link, password reset or sign-in with Google. People are added in Supabase's dashboard, and a line under the button says so.
 - **U3.** A wrong email or password says "Email or password is wrong." without saying which. If Supabase can't be reached, the screen says "Can't reach the sign-in service. Check your internet connection." What was typed stays, apart from the password.
-- **U4.** Signing in is remembered in this browser, across a refresh and a restart, until the person signs out. The session renews itself while the app is open, so nobody is signed out in the middle of their work.
+- **U4.** Signing in is remembered in this browser, across a refresh and a restart, until the person signs out. The session renews itself while the app is open, so nobody is signed out in the middle of their work. If renewing fails for a reason that may pass, such as no connection, the session is kept and the request fails with "Can't reach the sign-in service. Check your internet connection.", so it can be tried again.
 - **U5.** If the session ends anyway, for example because the person was removed in Supabase, the sign-in screen shows at the same address once the backend refuses a request. The backend checks tokens without asking Supabase, so the access token the browser already holds keeps working until it runs out, at most an hour later, and renewing it then fails. Anything typed into an open dialog is lost.
-- **U6.** Signing out ends the session, clears everything the app holds in memory about the team's records, and shows the sign-in screen. The theme choice stays, because it belongs to the browser.
+- **U6.** Signing out ends the session, clears everything the app holds in memory about the team's records, and shows the sign-in screen. A reply that arrives after signing out, to a request the last person sent, is thrown away, and can neither show its records to the next person nor sign them out. The theme choice stays, because it belongs to the browser.
 - **U7.** Every API route refuses a request with no valid token with 401 and "Sign in first.", and the app then shows the sign-in screen. The backend takes the person from the token and never from anything else in the request.
 
 ### People
@@ -22,7 +22,7 @@ Signing in and out, who can use Accountable, the record of who added and last ch
 
 ### Who added it
 
-- **U11.** Each organization, contact, deal and activity records who added it and who last changed it, taken from the signed-in person. A change made as a side effect counts too: winning a deal records the person who moved it as the last to change the main contact.
+- **U11.** Each organization, contact, deal and activity records who added it and who last changed it, taken from the signed-in person. A change made as a side effect counts too: winning a deal records the person who moved it as the last to change the main contact, and deleting an organization or contact records the person who deleted it as the last to change each contact and deal it was taken off.
 - **U12.** Every record page shows who added the record and when, and who last changed it and when, if that's different from when it was added. Every activity on a timeline shows who added it.
 - **U13.** Records nobody added, such as the sample data, show "Sample data" in place of a name.
 

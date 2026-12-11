@@ -184,6 +184,18 @@ describe("the search box", () => {
     expect(list().queryByText(/No matches/)).toBeNull();
   });
 
+  it("can't open a match from the last search while the new one is on its way", async () => {
+    // The results are still for "harb" when "harbo" has been typed.
+    const box = show(FOUND);
+    await user().type(box, "harbo");
+    const option = list().getByRole("option", { name: /Harbor & Pine/ });
+    expect(option.getAttribute("aria-disabled")).toBe("true");
+    await user().keyboard("{Enter}");
+    expect(address()).toBe("/pipeline");
+    await user().click(option);
+    expect(address()).toBe("/pipeline");
+  });
+
   it("says a search failed, keeping what's typed", async () => {
     const box = show(undefined, true);
     await user().type(box, "harb");

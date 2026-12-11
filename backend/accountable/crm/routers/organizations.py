@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import BigInteger, cast, delete, func, insert, select, update
 
 from accountable import db, users
 from accountable.crm import rules, schemas, timeline
@@ -53,7 +53,8 @@ def list_organizations() -> list[schemas.OrganizationRow]:
                 select(
                     deals.c.organization_id,
                     func.count().label("count"),
-                    func.sum(deals.c.value).label("value"),
+                    # Postgres sums a BIGINT as a decimal number.
+                    cast(func.sum(deals.c.value), BigInteger).label("value"),
                 )
                 .where(deals.c.stage.in_(rules.OPEN_STAGES))
                 .group_by(deals.c.organization_id)
@@ -113,9 +114,16 @@ def edit_organization(
 
 
 @router.delete("/{organization_id}", status_code=204)
-def delete_organization(organization_id: schemas.PathId) -> None:
+def delete_organization(organization_id: schemas.PathId, person: users.SignedIn) -> None:
     with db.writing() as conn:
         _get(conn, organization_id)
+        # Blanking the links changes these records, so it records who did it and when (U11).
+        for linked in (contacts, deals):
+            conn.execute(
+                update(linked)
+                .where(linked.c.organization_id == organization_id)
+                .values(organization_id=None, updated_by=person.id)
+            )
         conn.execute(delete(organizations).where(organizations.c.id == organization_id))
 
 

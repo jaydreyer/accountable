@@ -1,7 +1,8 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { App, queryClient } from "./App";
+import { App, currentQueryClient } from "./App";
+import { MODE_KEY } from "./lib/mode";
 import { fakeAuth, signOutForTest } from "./test-session";
 import { META, mockApi, user } from "./test-utils";
 
@@ -33,9 +34,40 @@ describe("signed out", () => {
     expect(fakeAuth.signIns).toHaveLength(1);
   });
 
-  it("forgets every record it was showing", () => {
-    queryClient.setQueryData(["organizations"], [{ id: 1, name: "Harbor & Pine" }]);
+  it("keeps following the device on System while the sign-in screen shows", () => {
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const query = {
+      matches: false,
+      addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+    };
+    vi.stubGlobal("matchMedia", () => query);
+    localStorage.setItem(MODE_KEY, "system");
     act(() => signOutForTest());
-    expect(queryClient.getQueryData(["organizations"])).toBeUndefined();
+    render(<App />);
+    expect(document.documentElement.dataset.theme).toBe("light");
+
+    act(() => listeners.forEach((listener) => listener({ matches: true } as MediaQueryListEvent)));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("forgets every record it was showing", () => {
+    const before = currentQueryClient();
+    before.setQueryData(["organizations"], [{ id: 1, name: "Harbor & Pine" }]);
+    act(() => signOutForTest());
+    expect(before.getQueryData(["organizations"])).toBeUndefined();
+    expect(currentQueryClient()).not.toBe(before);
+    expect(currentQueryClient().getQueryData(["organizations"])).toBeUndefined();
+  });
+
+  it("keeps what a write puts back after sign-out away from the next person", () => {
+    const before = currentQueryClient();
+    act(() => signOutForTest());
+    // As a deal move that settles after sign-out does with its snapshot.
+    before.setQueryData(["deals"], [{ id: 7, name: "Annual support" }]);
+    expect(currentQueryClient().getQueryData(["deals"])).toBeUndefined();
   });
 });

@@ -28,6 +28,11 @@ type Props = {
   failed: boolean;
 };
 
+// Matches for what was typed a moment ago stay in view but can't be chosen, so Enter
+// can't open a record from the last search while the new one is on its way (L5).
+const ITEM =
+  "cursor-pointer rounded-md px-2.5 py-1.5 data-[selected=true]:bg-hover data-[disabled=true]:cursor-default data-[disabled=true]:opacity-60";
+
 function isTextField(target: EventTarget | null) {
   return (
     target instanceof HTMLElement &&
@@ -156,8 +161,9 @@ export function SearchBox({ label, text, onTextChange, results, failed }: Props)
                     <Command.Item
                       key={match.key}
                       value={match.key}
+                      disabled={!current}
                       onSelect={() => go(match.to)}
-                      className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 data-[selected=true]:bg-hover"
+                      className={`${ITEM} flex items-center justify-between gap-3`}
                     >
                       <span className="min-w-0 truncate">{match.name}</span>
                       <span className="flex min-w-0 flex-none items-center gap-2 text-[13px] leading-[18px] text-muted">
@@ -168,8 +174,9 @@ export function SearchBox({ label, text, onTextChange, results, failed }: Props)
                   {group.total > group.matches.length && (
                     <Command.Item
                       value={`all-${group.noun}`}
+                      disabled={!current}
                       onSelect={() => go(group.searchAll)}
-                      className="cursor-pointer rounded-md px-2.5 py-1.5 data-[selected=true]:bg-hover"
+                      className={ITEM}
                     >
                       <span className="link">
                         Search all {group.noun} for &quot;{results.text}&quot;

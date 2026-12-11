@@ -1,6 +1,19 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Table, Text, column
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Table,
+    Text,
+    column,
+)
 from sqlalchemy.engine.default import DefaultExecutionContext
 
 from accountable.db import TABLE_OPTIONS, metadata, utc_now
@@ -66,7 +79,8 @@ deals = Table(
     Column("organization_id", ForeignKey("organizations.id", ondelete="SET NULL"), index=True),
     Column("main_contact_id", ForeignKey("contacts.id", ondelete="SET NULL"), index=True),
     Column("stage", Text, nullable=False),
-    Column("value", Integer, nullable=False),
+    # Up to $1 trillion, past the 32 bits Postgres gives INTEGER.
+    Column("value", BigInteger, nullable=False),
     Column("probability", Integer, nullable=False),
     Column("close_date", Date, nullable=False),
     Column("position", Integer, nullable=False),

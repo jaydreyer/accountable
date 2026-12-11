@@ -15,6 +15,9 @@ const client = createClient(
 export type SessionState = "loading" | "signed-out" | "signed-in";
 
 let state: SessionState = "loading";
+// Goes up each time someone signs in, so a reply can tell whether the session that
+// sent its request is still the one signed in.
+let generation = 0;
 const listeners = new Set<() => void>();
 const signOutListeners = new Set<() => void>();
 
@@ -22,8 +25,15 @@ function setState(next: SessionState) {
   if (next === state) return;
   const wasSignedIn = state === "signed-in";
   state = next;
-  listeners.forEach((listener) => listener());
+  if (next === "signed-in") generation += 1;
+  // Before the screens change, so they never show the last person's records.
   if (wasSignedIn && next === "signed-out") signOutListeners.forEach((listener) => listener());
+  listeners.forEach((listener) => listener());
+}
+
+/** Which sign-in this is. It changes each time someone signs in. */
+export function sessionGeneration() {
+  return generation;
 }
 
 client.auth.onAuthStateChange((_event, session) => {
@@ -48,9 +58,24 @@ export function onSignedOut(listener: () => void) {
   };
 }
 
-/** The current access token, renewed first if it's about to run out. */
+/** Renewing the session failed for now, but it's still kept in this browser. */
+export class SessionUnavailable extends Error {
+  constructor() {
+    super("Can't renew the session right now.");
+    this.name = "SessionUnavailable";
+  }
+}
+
+/**
+ * The current access token, renewed first if it's about to run out, or null when
+ * signed out. If renewing fails for a reason that may pass, such as no connection,
+ * supabase-js keeps the session and returns an error, so this throws
+ * SessionUnavailable rather than sending the request with no token, which would sign
+ * the person out.
+ */
 export async function accessToken(): Promise<string | null> {
-  const { data } = await client.auth.getSession();
+  const { data, error } = await client.auth.getSession();
+  if (error) throw new SessionUnavailable();
   return data.session?.access_token ?? null;
 }
 

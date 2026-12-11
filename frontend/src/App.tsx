@@ -15,6 +15,7 @@ import { Organizations } from "./crm/pages/Organizations";
 import { Pipeline } from "./crm/pages/Pipeline";
 import { Search } from "./crm/Search";
 import { useMe, useMeta } from "./crm/queries";
+import { useTheme } from "./lib/mode";
 import { onSignedOut, useSessionState } from "./lib/session";
 
 // The backend is on this computer, so losing Wi-Fi must not pause anything.
@@ -23,10 +24,28 @@ export const queryDefaults: DefaultOptions = {
   mutations: { networkMode: "always" },
 };
 
-export const queryClient = new QueryClient({ defaultOptions: queryDefaults });
+function newQueryClient() {
+  return new QueryClient({ defaultOptions: queryDefaults });
+}
 
-// The next person to sign in on this browser sees nothing of the last one's screens.
-onSignedOut(() => queryClient.clear());
+let queryClient = newQueryClient();
+
+/** The query client of whoever is signed in now. Each sign-in gets a new one. */
+export function currentQueryClient() {
+  return queryClient;
+}
+
+/**
+ * The next person to sign in on this browser sees nothing of the last one's screens (U6).
+ * A move or other write still on its way holds the old client, so whatever it puts
+ * back when it finishes goes into a client nobody shows.
+ */
+onSignedOut(() => {
+  const old = queryClient;
+  queryClient = newQueryClient();
+  void old.cancelQueries();
+  old.clear();
+});
 
 function AppShell() {
   useMeta(); // Fetched early, because it never changes and forms need it straight away.
@@ -57,10 +76,12 @@ const router = createBrowserRouter([
  */
 export function App() {
   const session = useSessionState();
+  // Above the sign-in switch, so the theme keeps following the device while signed out.
+  useTheme();
   // Reading the remembered session takes a moment, so there's nothing to show yet.
   if (session === "loading") return null;
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={currentQueryClient()}>
       {session === "signed-in" ? <RouterProvider router={router} /> : <SignIn />}
     </QueryClientProvider>
   );

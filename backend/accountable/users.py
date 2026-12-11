@@ -104,7 +104,7 @@ def forget_everyone() -> None:
 
 
 def remember(conn: Connection, person: auth.Person) -> None:
-    """Writes the person's row if it's missing or out of date."""
+    """Writes the person's row if it's missing or out of date, in the caller's transaction."""
     wanted = (person.email, person.display_name)
     row = conn.execute(select(users.c.email, users.c.display_name).where(users.c.id == person.id)).one_or_none()
     if row is None:
@@ -113,8 +113,6 @@ def remember(conn: Connection, person: auth.Person) -> None:
         conn.execute(
             update(users).where(users.c.id == person.id).values(email=person.email, display_name=person.display_name)
         )
-    with _remembered_lock:
-        _remembered[person.id] = wanted
 
 
 def signed_in(person: Annotated[auth.Person, Depends(auth.person_from_token)]) -> auth.Person:
@@ -122,6 +120,9 @@ def signed_in(person: Annotated[auth.Person, Depends(auth.person_from_token)]) -
     if not is_remembered(person):
         with db.writing() as conn:
             remember(conn, person)
+        # Only once the row is committed, so a write that's rolled back is tried again.
+        with _remembered_lock:
+            _remembered[person.id] = (person.email, person.display_name)
     return person
 
 

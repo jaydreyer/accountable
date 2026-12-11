@@ -2,8 +2,9 @@ import { QueryClient, onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { queryDefaults } from "../App";
-import { TEST_TOKEN, fakeAuth } from "../test-session";
-import { ApiError, CONNECTION_MESSAGE, api, isConnectionLost, onReconnect } from "./api";
+import { TEST_TOKEN, fakeAuth, signOutForTest } from "../test-session";
+import { ApiError, CONNECTION_MESSAGE, SIGNED_OUT_MESSAGE, api, isConnectionLost, onReconnect } from "./api";
+import { CANT_REACH_SIGN_IN } from "./session";
 
 function reply(status: number, body?: unknown, contentType = "application/json") {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -15,6 +16,28 @@ function reply(status: number, body?: unknown, contentType = "application/json")
 async function failure(path = "/deals/1"): Promise<ApiError> {
   try {
     await api(path);
+  } catch (error) {
+    return error as ApiError;
+  }
+  throw new Error("Expected the request to fail");
+}
+
+/** Sends a request whose reply waits until the test gives it. */
+async function sentAndWaiting() {
+  let give: (value: Response) => void = () => {};
+  let sent = false;
+  vi.stubGlobal("fetch", () => {
+    sent = true;
+    return new Promise<Response>((resolve) => (give = resolve));
+  });
+  const request = api("/deals");
+  await vi.waitFor(() => expect(sent).toBe(true));
+  return { request, give: (value: Response) => give(value) };
+}
+
+async function failureOf(request: Promise<unknown>): Promise<ApiError> {
+  try {
+    await request;
   } catch (error) {
     return error as ApiError;
   }
@@ -59,6 +82,47 @@ describe("api", () => {
     expect(error.message).toBe("Sign in first.");
     expect(fakeAuth.signOuts).toEqual([{ scope: "local" }]);
     expect(fakeAuth.session).toBeNull();
+  });
+
+  it("lets a refusal that arrives after someone else signs in leave their session alone", async () => {
+    const answer = await sentAndWaiting();
+    const pending = failureOf(answer.request);
+
+    signOutForTest();
+    fakeAuth.session = { access_token: "the-next-persons-token" };
+    fakeAuth.emit("SIGNED_IN");
+    answer.give(reply(401, { detail: "Sign in first." }));
+
+    expect((await pending).message).toBe(SIGNED_OUT_MESSAGE);
+    expect(fakeAuth.signOuts).toEqual([]);
+    expect(fakeAuth.session).toEqual({ access_token: "the-next-persons-token" });
+  });
+
+  it("keeps a reply meant for an earlier session from the next one", async () => {
+    const answer = await sentAndWaiting();
+    const pending = failureOf(answer.request);
+
+    signOutForTest();
+    fakeAuth.session = { access_token: "the-next-persons-token" };
+    fakeAuth.emit("SIGNED_IN");
+    answer.give(reply(200, [{ id: 7, name: "Annual support" }]));
+
+    expect((await pending).message).toBe(SIGNED_OUT_MESSAGE);
+  });
+
+  it("keeps the session when renewing it fails for now, and says so without sending", async () => {
+    fakeAuth.sessionError = new Error("Failed to fetch");
+    const fetchMock = vi.fn(async () => reply(401, { detail: "Sign in first." }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await failure();
+
+    expect(error.message).toBe(CANT_REACH_SIGN_IN);
+    expect(error.kind).toBe("server");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fakeAuth.signOuts).toEqual([]);
+    expect(fakeAuth.session).toEqual({ access_token: TEST_TOKEN });
+    fakeAuth.sessionError = null;
   });
 
   it("sends no token once signed out", async () => {

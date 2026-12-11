@@ -87,6 +87,21 @@ describe("search", () => {
     expect(names()).toEqual(["Bravo"]);
   });
 
+  it("folds case as the top-bar search does, so Search all finds what it counted", () => {
+    const streets = [
+      ...ROWS,
+      { id: 4, name: "Straße Partners", city: null, stage: "new", amount: 1 },
+      { id: 5, name: "ZOË ORTIZ", city: null, stage: "new", amount: 2 },
+    ];
+    show(streets, "/?q=STRASSE");
+    expect(names()).toEqual(["Straße Partners"]);
+  });
+
+  it("matches accented letters in any case", () => {
+    show([...ROWS, { id: 5, name: "ZOË ORTIZ", city: null, stage: "new", amount: 2 }], "/?q=zoë");
+    expect(names()).toEqual(["ZOË ORTIZ"]);
+  });
+
   it("matches any text column", async () => {
     show(ROWS);
     await user().type(screen.getByRole("searchbox"), "lima");

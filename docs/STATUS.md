@@ -274,3 +274,22 @@ The reviewer agent checked `multi-user` against `main` and found two important p
 - **Made-up tokens could stall the API while Supabase was out of reach.** A failed fetch of Supabase's keys didn't count towards the once-a-minute limit, and the fetch held the lock every token check waited on. A failed fetch now counts, and a token whose key is already in hand never waits on a fetch. `test_auth.py` covers both.
 
 Left open from the same review: the user cache in `users.remember` is set before the commit, signing out doesn't end the session in Supabase (`scope: "local"`), legacy HS256 projects get a plain 401, Render's health check against the trusted hosts, and a request in flight at sign-out refilling the cleared cache.
+
+## Multi-user: independent review
+
+`docs/INDEPENDENT_REVIEW.md` found 13 important problems. Twelve are fixed, each with tests, and the thirteenth was a decision for the project owner, now recorded:
+
+1. **Upgrading SQLite could give out a deleted record's id again.** Migration `0003` rebuilt four tables and lost their id counters. `db.keeping_id_counters` now keeps them across a rebuild, and two migration tests delete the highest id before upgrading.
+2. **Postgres couldn't store deals over about $2.1 billion.** Migration `0004` widens `deals.value` to a big integer. An organization's open value is cast back to a whole number, because Postgres sums a big integer as a decimal.
+3. **`/index.html` asked for by name had none of the page's security headers.** It now gets the same headers as every other address.
+4. **A deal move finishing after sign-out could put the last person's deals back.** Each sign-in now gets its own query client, so anything a write puts back afterwards goes into a client nobody shows.
+5. **A late 401 could sign out the next person.** Each sign-in gets a new number, and a reply to an earlier one is thrown away before it can sign anyone out or reach the screen.
+6. **A failed renewal could sign someone out.** supabase-js keeps the session when renewing fails for a reason that may pass, so the request now fails with "Can't reach the sign-in service." instead of going out with no token.
+7. **`npm run seed` and `npm run empty` could delete records added while the question waited.** They count again under the write lock, and if anything changed they change nothing, show the new counts and ask again.
+8. **A person's row that failed to commit was never written again.** The remembered-people cache is now set only after the commit.
+9. **Deleting an organization or contact left its contacts and deals saying they were last changed by someone else.** The links are now blanked by the API, recording who did it and when.
+10. **Enter could open a match from the last search.** Its matches stay in view while the new search is on its way, but can't be chosen.
+11. **"Search all" could open a table showing fewer matches than the list counted.** The tables now fold case as the top-bar search does, so "STRASSE" finds "Straße".
+12. **The theme stopped following the device once signed out.** The app follows it above the sign-in screen, and a theme the browser wouldn't store now survives signing out and in again.
+
+Number 13, the network requirement against `docs/STANDARDS.md`, is settled: the project owner agreed an exception for Supabase and Render, recorded under Risks in `docs/changes/multi-user/plan.md`. Still open: the review's two smaller gaps, setup notes for asymmetric signing keys and the stand-in's refresh tokens in the spec, are also open. A Postgres database was never available here, so the `0004` migration and the cast sum are tested on SQLite and by the Postgres type in the table definition only.

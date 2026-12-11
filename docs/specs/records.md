@@ -5,7 +5,7 @@ The tables, forms, deletes and record pages shared by organizations, contacts an
 ## Tables
 
 - **T1.** Organizations, Contacts and Deals each have a search box, sortable column headings, an Add button, and Edit and Delete on every row. Clicking a row opens the record.
-- **T2.** Search updates as you type, ignores case, and matches any text column.
+- **T2.** Search updates as you type, ignores case, and matches any text column. Case is folded as the top-bar search folds it (L3), so "STRASSE" finds "Straße".
 - **T3.** Clicking a heading sorts ascending, then descending. Blank values sort last either way.
 - **T4.** Search, sort and page stay in the address, so coming back from a record returns to the same view.
 - **T5.** Tables show 50 rows a page. Search and sort cover every row, not just the current page.

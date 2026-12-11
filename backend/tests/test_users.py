@@ -1,5 +1,7 @@
 """Names and initials (U9), the users table being written only when it needs to be, and GET /api/me."""
 
+from contextlib import contextmanager
+
 import pytest
 from sqlalchemy import event, select
 
@@ -95,6 +97,27 @@ def test_remember_updates_a_changed_name_or_email(database, changed):
     remember(ALEX)
     remember(changed)
     assert rows() == [(changed.id, changed.email, changed.display_name)]
+
+
+def test_a_write_that_fails_to_commit_is_tried_again(database, monkeypatch):
+    real = db.writing
+    failed = []
+
+    @contextmanager
+    def fails_the_first_time():
+        with real() as conn:
+            yield conn
+            if not failed:
+                failed.append(1)
+                raise RuntimeError("the commit failed")
+
+    monkeypatch.setattr(db, "writing", fails_the_first_time)
+    with pytest.raises(RuntimeError):
+        remember(ALEX)
+    assert rows() == []
+
+    remember(ALEX)
+    assert rows() == [("alex-id", "alex@accountable.test", "Alex Rivera")]
 
 
 def test_a_request_records_the_person(api):

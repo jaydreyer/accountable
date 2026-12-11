@@ -1,9 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { MODE_KEY, modeFor, readTheme, saveTheme, useTheme } from "./mode";
+import { MODE_KEY, forgetUnsavedTheme, modeFor, readTheme, saveTheme, useTheme } from "./mode";
 
 afterEach(() => {
+  forgetUnsavedTheme();
   localStorage.clear();
   delete document.documentElement.dataset.theme;
   vi.unstubAllGlobals();
@@ -107,6 +108,24 @@ describe("useTheme", () => {
     const { result } = renderHook(() => useTheme());
     act(() => result.current.changeTheme("dark"));
     expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("keeps a theme the storage refused when every screen using it goes, as signing out does", () => {
+    refuseStorage("setItem");
+    const first = renderHook(() => useTheme());
+    act(() => first.result.current.changeTheme("dark"));
+    first.unmount();
+
+    const again = renderHook(() => useTheme());
+    expect(again.result.current.theme).toBe("dark");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("keeps every screen that uses it on the same theme", () => {
+    const one = renderHook(() => useTheme());
+    const other = renderHook(() => useTheme());
+    act(() => one.result.current.changeTheme("dark"));
+    expect(other.result.current.theme).toBe("dark");
   });
 
   it("on System, follows the device the moment its setting changes", () => {

@@ -72,9 +72,23 @@ def main(arguments: list[str] | None = None) -> int:
         print("Sample data added." if seeding else "Database emptied.")
         return 0
 
-    with db.reading() as conn:
-        counts = _counts(conn)
+    while True:
+        with db.reading() as conn:
+            shown = _counts(conn)
+        _show(shown, seeding)
+        # The question is asked outside the transaction, so nobody else's writes wait on it.
+        if not options.yes and not _confirmed():
+            print("Nothing was changed.")
+            return 1
+        if _wipe_if_unchanged(shown, seeding):
+            break
+        print("Someone changed the records while you were deciding, so nothing was changed yet.")
 
+    print("Sample data restored." if seeding else "Database emptied.")
+    return 0
+
+
+def _show(counts: dict[str, int], seeding: bool) -> None:
     outcome = "replaced with the sample data" if seeding else "removed for good"
     lost = ", ".join(_plural(count, name) for name, count in counts.items())
     print(f"This is {db.description()}.")
@@ -82,17 +96,20 @@ def main(arguments: list[str] | None = None) -> int:
         print("It holds the whole team's data.")
     print(f"This will delete {lost}. They'll be {outcome}, and this can't be undone.")
 
-    if not options.yes and not _confirmed():
-        print("Nothing was changed.")
-        return 1
 
+def _wipe_if_unchanged(shown: dict[str, int], seeding: bool) -> bool:
+    """Wipes only if the records are still those the person agreed to lose.
+
+    The count is taken again under the write lock, so nothing can be added between
+    the check and the wipe.
+    """
     with db.writing() as conn:
+        if _counts(conn) != shown:
+            return False
         _wipe(conn)
         if seeding:
             fill_sample(conn)
-
-    print("Sample data restored." if seeding else "Database emptied.")
-    return 0
+    return True
 
 
 if __name__ == "__main__":

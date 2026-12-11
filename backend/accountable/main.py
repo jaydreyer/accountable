@@ -134,7 +134,8 @@ def built_frontend(path: str):
     if path == "api" or path.startswith("api/") or not index.is_file():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
     found = _built_file(path)
-    if found is not None:
+    # The page itself gets its policy however it's asked for, by name included.
+    if found is not None and found != index.resolve():
         return FileResponse(found, headers={"X-Content-Type-Options": "nosniff"})
     page = index.read_text()
     headers = {**PAGE_HEADERS, "Content-Security-Policy": content_security_policy(page), "Cache-Control": "no-cache"}

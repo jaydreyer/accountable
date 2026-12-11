@@ -8,9 +8,10 @@ from typing import cast
 import pytest
 from sqlalchemy import Connection, event, func, insert, select
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateTable
 
 from accountable import db
-from accountable.crm.tables import contacts, organizations
+from accountable.crm.tables import contacts, deals, organizations
 
 
 def count(table) -> int:
@@ -185,6 +186,11 @@ def test_the_engine_uses_postgres_when_database_url_is_set(monkeypatch):
 
 def compiled(statement) -> str:
     return str(statement.compile(dialect=postgresql.dialect()))
+
+
+def test_a_deal_value_up_to_a_trillion_fits_on_postgres():
+    # INTEGER is 32 bits on Postgres, and the API accepts values up to $1 trillion.
+    assert "value BIGINT NOT NULL" in compiled(CreateTable(deals))
 
 
 def test_row_level_security_names_each_table_on_postgres():
