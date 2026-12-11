@@ -164,3 +164,20 @@ def test_two_moves_at_once_leave_a_clean_column(api, make):
     assert positions("proposal") == list(range(20))
     assert len(set(column("proposal"))) == 20
     assert column("new") == []
+
+
+def test_a_move_records_the_mover_on_the_deal_and_on_a_contact_it_makes_a_customer(api, make, deal_row, contact_row):
+    contact = make.contact(status="lead")
+    deal = make.deal(main_contact_id=contact)
+
+    assert move(api, deal, "won", None).status_code == 200
+
+    assert deal_row(deal).updated_by == "alex-id"
+    assert contact_row(contact).updated_by == "alex-id"
+    assert deal_row(deal).created_by is None
+
+
+def test_reordering_a_column_isnt_a_change(api, make, deal_row):
+    names = make_column(make, "new", ["A", "B"])
+    move(api, names["B"], "new", names["A"])
+    assert deal_row(names["B"]).updated_by is None

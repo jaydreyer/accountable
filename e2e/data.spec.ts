@@ -1,5 +1,8 @@
+import { realpathSync } from "node:fs";
+
 import { expect, test } from "./fixtures";
 import {
+  ALEX,
   COPY_URL,
   card,
   cardOrder,
@@ -7,6 +10,8 @@ import {
   dataCommand,
   dropAbove,
   makeCopyFolder,
+  openCopySignedIn,
+  signedInAs,
   startCopy,
   type AppCopy,
 } from "./helpers";
@@ -29,13 +34,27 @@ test.afterAll(async () => {
   folder.remove();
 });
 
+// Pages signed in to the copy since it last started. A restart makes a new signing key.
+let signedIn = new WeakSet<import("@playwright/test").Page>();
+
 async function restart() {
   await copy.stop();
   copy = await startCopy(folder.database);
+  signedIn = new WeakSet();
 }
 
 async function goto(page: import("@playwright/test").Page, path: string) {
-  await page.goto(`${COPY_URL}${path}`);
+  if (signedIn.has(page)) {
+    await page.goto(`${COPY_URL}${path}`);
+  } else {
+    await openCopySignedIn(page, COPY_URL, path);
+    signedIn.add(page);
+  }
+}
+
+/** Calls the copy's API as Alex Rivera, signed in to that copy. */
+async function asAlex(request: import("@playwright/test").APIRequestContext) {
+  return { headers: await signedInAs(request, ALEX.email, COPY_URL) };
 }
 
 test("changes survive a restart, including a card's place on the board", async ({ page, request }) => {
@@ -50,7 +69,10 @@ test("changes survive a restart, including a card's place on the board", async (
   await expect.poll(() => cardOrder(page, "negotiation")).toEqual([third, first, second, ...(order.slice(3) as string[])]);
   await page.waitForLoadState("networkidle");
 
-  await request.post(`${COPY_API}/organizations`, { data: { name: "Survives Restart Ltd" } });
+  await request.post(`${COPY_API}/organizations`, {
+    data: { name: "Survives Restart Ltd" },
+    ...(await asAlex(request)),
+  });
 
   // Left open, the page's Vite client reloads it as the server returns, cutting off the next goto.
   await page.goto("about:blank");
@@ -65,17 +87,19 @@ test("changes survive a restart, including a card's place on the board", async (
 });
 
 test("without yes, nothing is wiped", async ({ request }) => {
-  const before = (await (await request.get(`${COPY_API}/deals`)).json()).length;
+  const before = (await (await request.get(`${COPY_API}/deals`, await asAlex(request))).json()).length;
   expect(before).toBeGreaterThan(0);
 
   const declined = dataCommand(folder.database, "empty", [], "no\n");
+  // The command names the file by its real path, with any link in the temporary folder followed.
+  expect(declined).toContain(`This is ${realpathSync(folder.database)}.`);
   expect(declined).toContain("deals");
   expect(declined).toContain("Nothing was changed.");
 
   const unanswered = dataCommand(folder.database, "seed");
   expect(unanswered).toContain("Nothing was changed.");
 
-  expect((await (await request.get(`${COPY_API}/deals`)).json()).length).toBe(before);
+  expect((await (await request.get(`${COPY_API}/deals`, await asAlex(request))).json()).length).toBe(before);
 });
 
 test("npm run seed with the app running brings back the sample data, and a refresh shows it", async ({ page }) => {

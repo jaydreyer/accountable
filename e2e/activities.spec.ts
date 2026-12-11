@@ -65,6 +65,23 @@ test("an activity on a deal shows on its main contact's and organization's timel
   }
 });
 
+test("a new activity shows who added it on every timeline it's on, and a sample one shows Sample data", async ({ page, request }) => {
+  const { deal, contact, organization } = await addLinkedDeal(request, "Authored");
+  await addActivity(request, {
+    deal_id: deal.id,
+    description: "Signed by Alex",
+  });
+
+  for (const path of [`/deals/${deal.id}`, `/contacts/${contact.id}`, `/organizations/${organization.id}`]) {
+    await page.goto(path);
+    await expect(entries(page).filter({ hasText: "Signed by Alex" })).toContainText("Added by Alex Rivera");
+  }
+
+  await page.goto("/contacts?q=sam+carter");
+  await page.getByRole("link", { name: "Sam Carter" }).click();
+  await expect(entries(page).filter({ hasText: "Sample data" }).first()).toBeVisible();
+});
+
 test("a stage change shows on the deal, contact and organization timelines", async ({ page, request }) => {
   const { deal, contact, organization } = await addLinkedDeal(request, "Stage entry");
   await page.goto(`/deals/${deal.id}`);

@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,8 +17,42 @@ const stackEnv = { ...process.env, ACCOUNTABLE_DB: stack.database };
 
 export const API = "/api";
 
+/** The made-up people the test sign-in knows, and their made-up password. */
+export const PEOPLE: {
+  password: string;
+  people: { id: string; email: string; display_name: string | null }[];
+} = JSON.parse(readFileSync(path.join(ROOT, "e2e", "people.json"), "utf8"));
+export const ALEX = PEOPLE.people.find((person) => person.display_name === "Alex Rivera")!;
+export const JORDAN = PEOPLE.people.find((person) => person.display_name === null)!;
+
+/** Signs in through the sign-in screen, which must be showing. */
+export async function signInOnScreen(page: Page, email: string) {
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(PEOPLE.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+}
+
+/** Signs in through the sign-in screen, which must be showing, and returns the access token. */
+export async function signInThroughScreen(page: Page, email: string) {
+  await signInOnScreen(page, email);
+  return page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => /^sb-.*-auth-token$/.test(name))!;
+    return JSON.parse(localStorage.getItem(key)!).access_token as string;
+  });
+}
+
+/** Headers for calling the API as one of the made-up people, signed in through the stand-in. */
+export async function signedInAs(request: APIRequestContext, email: string, base = "") {
+  const reply = await request.post(`${base}/test-auth/auth/v1/token?grant_type=password`, {
+    data: { email, password: PEOPLE.password },
+  });
+  if (!reply.ok()) throw new Error(`Signing in as ${email} failed: ${reply.status()}`);
+  return { Authorization: `Bearer ${(await reply.json()).access_token}` };
+}
+
 function database(command: "seed" | "empty") {
-  execFileSync("uv", ["run", "--no-sync", "python", "-m", "accountable.cli", command, "--yes"], {
+  execFileSync("uv", ["run", "--no-sync", "python", "-m", "accountable.cli", command, "--yes", "--local"], {
     cwd: ROOT,
     env: stackEnv,
     stdio: "pipe",
@@ -85,7 +119,7 @@ export async function addLinkedDeal(request: APIRequestContext, name: string, de
 }
 
 export async function chooseInPicker(page: Page, label: string, name: string) {
-  await page.getByRole("combobox", { name: label }).click();
+  await page.getByRole("combobox", { name: label, exact: true }).click();
   await page.getByRole("dialog").last().getByPlaceholder(/^Search /).fill(name);
   await page.getByRole("option", { name }).first().click();
 }
@@ -175,9 +209,26 @@ function trackedProcess(child: ChildProcess) {
   return { output: () => output, exited };
 }
 
+/** npm run dev:local, which never reaches Supabase, whatever .env holds. */
 export function runDevScript(env: NodeJS.ProcessEnv) {
-  const child = spawn(process.execPath, ["scripts/dev.mjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["scripts/dev.mjs", "--local"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   return { child, ...trackedProcess(child) };
+}
+
+/**
+ * Opens a page of the copy signed in as Alex Rivera. Each start of a copy makes a new
+ * signing key, so any session from an earlier start is cleared first, before the app
+ * can send it and have it refused.
+ */
+export async function openCopySignedIn(page: Page, address = COPY_URL, pathname = "/") {
+  // A blank page on the copy's address, made here, so nothing is asked of the copy itself.
+  const blank = `${address}/blank-for-clearing`;
+  await page.route(blank, (route) => route.fulfill({ contentType: "text/html", body: '<link rel="icon" href="data:,">' }));
+  await page.goto(blank);
+  await page.evaluate(() => localStorage.clear());
+  await page.unroute(blank);
+  await page.goto(`${address}${pathname}`);
+  await signInThroughScreen(page, ALEX.email);
 }
 
 export async function startCopy(database: string, extra: Record<string, string> = {}): Promise<AppCopy> {
@@ -209,7 +260,7 @@ export function portIsOpen(port: number) {
 
 export function dataCommand(database: string, command: "seed" | "empty", extra: string[] = [], input?: string) {
   try {
-    return execFileSync("npm", ["run", "--silent", command, "--", ...extra], {
+    return execFileSync("npm", ["run", "--silent", command, "--", "--local", ...extra], {
       cwd: ROOT,
       env: copyEnv(database),
       input: input ?? "",
@@ -263,8 +314,25 @@ export async function holdOver(page: Page, name: string, spot: Spot) {
   await page.mouse.move(spot.x, spot.y + 1);
 }
 
-/** Presses the top bar's mode button and waits for dark mode to show. */
+type ThemeName = "Light" | "Dark" | "System";
+
+/** Chooses a theme from the user menu. */
+export async function chooseTheme(page: Page, theme: ThemeName) {
+  await page.getByRole("button", { name: "Your account" }).click();
+  await page.getByRole("menuitemradio", { name: theme }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
+/** Checks which theme the user menu has chosen, then closes it. */
+export async function expectChosen(page: Page, theme: ThemeName) {
+  await page.getByRole("button", { name: "Your account" }).click();
+  await expect(page.getByRole("menuitemradio", { name: theme })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
+/** Chooses Dark in the user menu and waits for it to show. */
 export async function turnOnDarkMode(page: Page) {
-  await page.getByRole("button", { name: "Dark mode" }).click();
+  await chooseTheme(page, "Dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 }

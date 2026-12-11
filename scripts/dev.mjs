@@ -1,36 +1,29 @@
-// npm run dev: setup, port check, both servers, then the address.
+// npm run dev: setup, the settings, port check, both servers, then the address.
+// npm run dev:local passes --local: data/accountable.db and the test sign-in, whatever .env holds.
 
-import net from "node:net";
 import path from "node:path";
 
-import { ROOT, setup, start } from "./setup.mjs";
+import {
+  ROOT,
+  loadEnv,
+  missingSettings,
+  missingSettingsMessage,
+  setup,
+  start,
+  stopIfTaken,
+  testSignInEnv,
+} from "./setup.mjs";
 
 const webPort = Number(process.env.ACCOUNTABLE_WEB_PORT ?? 5173);
 const apiPort = Number(process.env.ACCOUNTABLE_API_PORT ?? 8765);
 const READY_TIMEOUT_MS = 60_000;
+const local = process.argv.includes("--local");
 
-// "localhost" can reach either address, so another app on ::1 would take the
-// browser's requests even though 127.0.0.1 looks free.
-function portIsFree(port, host) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once("error", (error) => resolve(error.code !== "EADDRINUSE"));
-    server.listen(port, host, () => server.close(() => resolve(true)));
-  });
-}
-
-async function stopIfTaken(port) {
-  const free = (await portIsFree(port, "127.0.0.1")) && (await portIsFree(port, "::1"));
-  if (!free) {
-    console.error(`Port ${port} is in use. Is Accountable already running?`);
-    process.exit(1);
-  }
-}
-
+// Any reply counts, because the API refuses a request with no token.
 async function answers(url) {
   try {
     const reply = await fetch(url, { signal: AbortSignal.timeout(1000) });
-    return reply.ok;
+    return reply.status < 500;
   } catch {
     return false;
   }
@@ -48,6 +41,14 @@ async function waitUntilReady(isRunning) {
 }
 
 setup();
+if (!local) {
+  loadEnv();
+  const missing = missingSettings(process.env);
+  if (missing.length > 0) {
+    console.error(missingSettingsMessage(missing));
+    process.exit(1);
+  }
+}
 await stopIfTaken(webPort);
 await stopIfTaken(apiPort);
 
@@ -65,7 +66,13 @@ const servers = start(
     `uv run --no-sync uvicorn accountable.main:app --host 127.0.0.1 --port ${apiPort} --log-level warning`,
     `${node} ${vite} ${frontend} --logLevel warn`,
   ],
-  { env: { ...process.env, ACCOUNTABLE_WEB_PORT: String(webPort), ACCOUNTABLE_API_PORT: String(apiPort) } },
+  {
+    env: {
+      ...(local ? testSignInEnv(process.env, apiPort) : process.env),
+      ACCOUNTABLE_WEB_PORT: String(webPort),
+      ACCOUNTABLE_API_PORT: String(apiPort),
+    },
+  },
 );
 
 let running = true;
@@ -82,6 +89,9 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 
 if (await waitUntilReady(() => running)) {
   console.log(`\nAccountable is running at http://localhost:${webPort}`);
+  if (local) {
+    console.log("This is the local copy, in data/accountable.db. Sign in as a made-up person from e2e/people.json.");
+  }
   console.log("Keep this window open while you use it. Press Ctrl+C to stop.\n");
 } else if (running) {
   console.error("Accountable didn't start in time.");

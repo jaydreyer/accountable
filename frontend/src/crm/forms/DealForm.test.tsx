@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 
 import { todayIso } from "../../lib/dates";
-import { META, mockApi, renderApp, user } from "../../test-utils";
+import { META, mockApi, renderApp, user, SAMPLE } from "../../test-utils";
 import type { Deal } from "../queries";
 import { DealForm } from "./DealForm";
 
@@ -18,6 +18,7 @@ const CONTACTS = [
 ];
 
 const DEAL: Deal = {
+  ...SAMPLE,
   id: 5,
   name: "Annual support",
   organization_id: 1,

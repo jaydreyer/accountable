@@ -63,3 +63,11 @@ export function user() {
   // Radix sets pointer-events on the body while a dialog is open.
   return userEvent.setup({ pointerEventsCheck: 0 });
 }
+
+/** The people fields of a record nobody added, as with the sample data. */
+export const SAMPLE = {
+  created_at: "2026-10-31T15:00:00Z",
+  created_by_name: null,
+  updated_at: "2026-10-31T15:00:00Z",
+  updated_by_name: null,
+};

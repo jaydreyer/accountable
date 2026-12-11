@@ -1,0 +1,15 @@
+{
+  "password": "a made up password",
+  "people": [
+    {
+      "id": "0b6f6c1e-7a52-4b1a-9c3e-0d6a1c2f9a01",
+      "email": "alex@accountable.test",
+      "display_name": "Alex Rivera"
+    },
+    {
+      "id": "5d2e8f43-1c7b-4e6a-8f2d-3b9a7c4e1d02",
+      "email": "jordan@accountable.test",
+      "display_name": null
+    }
+  ]
+}

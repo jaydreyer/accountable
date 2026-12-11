@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { META, mockApi, renderApp, user } from "../../test-utils";
+import { META, mockApi, renderApp, user, SAMPLE } from "../../test-utils";
 import { STAGE_NAMES, type Move } from "../deals";
 import { useDeals, useMoveDeal, type Deal, type Stage } from "../queries";
 import { Board } from "./Board";
@@ -10,6 +10,7 @@ const TODAY = "2026-11-02";
 
 function deal(id: number, stage: Stage, extra: Partial<Deal> = {}): Deal {
   return {
+    ...SAMPLE,
     id,
     name: `Deal ${id}`,
     organization_id: 1,

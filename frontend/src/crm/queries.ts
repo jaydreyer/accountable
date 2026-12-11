@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -7,7 +8,7 @@ import {
   type Query,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { api } from "../lib/api";
@@ -28,7 +29,16 @@ export type Meta = {
 export type LinkedContact = { id: number; name: string; job_title: string | null; status: Status };
 export type LinkedDeal = { id: number; name: string; stage: Stage; value: number; close_date: string };
 
-export type Organization = {
+/** When a record was added and last changed, and by whom. A blank name means nobody added it,
+ * as with the sample data. */
+export type Recorded = {
+  created_at: string;
+  created_by_name: string | null;
+  updated_at: string;
+  updated_by_name: string | null;
+};
+
+export type Organization = Recorded & {
   id: number;
   name: string;
   website: string | null;
@@ -43,7 +53,7 @@ export type OrganizationRow = Organization & {
 };
 export type OrganizationDetail = Organization & { contacts: LinkedContact[]; deals: LinkedDeal[] };
 
-export type Contact = {
+export type Contact = Recorded & {
   id: number;
   name: string;
   email: string | null;
@@ -56,7 +66,7 @@ export type Contact = {
 export type ContactRow = Contact & { last_activity: string | null };
 export type ContactDetail = Contact & { deals: LinkedDeal[] };
 
-export type Deal = {
+export type Deal = Recorded & {
   id: number;
   name: string;
   organization_id: number | null;
@@ -82,10 +92,24 @@ export type TimelineEntry = {
   follow_up_date: string | null;
   follow_up_done: boolean;
   about: About;
+  added_by_name: string | null;
 };
+export type OrganizationMatch = { id: number; name: string; industry: string | null };
+export type ContactMatch = { id: number; name: string; organization_name: string | null };
+export type DealMatch = { id: number; name: string; organization_name: string | null; value: number; stage: Stage };
+export type Matches<T> = { total: number; matches: T[] };
+export type SearchReply = {
+  organizations: Matches<OrganizationMatch>;
+  contacts: Matches<ContactMatch>;
+  deals: Matches<DealMatch>;
+};
+
+/** The signed-in person, as GET /api/me gives them. */
+export type Me = { id: string; name: string; email: string; initials: string };
+
 export type Timeline = { entries: TimelineEntry[]; total: number };
 
-export type Activity = {
+export type Activity = Recorded & {
   id: number;
   type: ActivityType;
   contact_id: number | null;
@@ -122,6 +146,32 @@ export type RecordKind = "organizations" | "contacts" | "deals";
 export type OrganizationImpact = { contacts: number; deals: number };
 export type ContactImpact = { deals: number; activities: number };
 export type DealImpact = { activities: number; stage_changes: number; won: boolean; value: number };
+
+/** How long typing pauses before the top-bar search asks the backend. */
+export const SEARCH_PAUSE_MS = 150;
+
+/**
+ * The top-bar search, asked once typing pauses. While a newer search is on its way, the
+ * last one's matches stay, with the text they're for.
+ */
+export function useSearch(text: string) {
+  const wanted = text.trim();
+  const [asked, setAsked] = useState(wanted);
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(wanted), SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+  return useQuery({
+    queryKey: ["search", asked],
+    queryFn: async () => ({ text: asked, reply: await api<SearchReply>(`/search?q=${encodeURIComponent(asked)}`) }),
+    enabled: asked !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useMe() {
+  return useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me"), staleTime: Infinity });
+}
 
 export function useMeta() {
   return useQuery({ queryKey: ["meta"], queryFn: () => api<Meta>("/meta"), staleTime: Infinity });

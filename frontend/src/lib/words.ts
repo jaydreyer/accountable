@@ -8,3 +8,12 @@ export function plural(count: number, noun: string): string {
 export function capitalize(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
+
+/**
+ * Text compared without case, close to Python's str.casefold(), which the top-bar search
+ * uses. Lowercasing alone leaves "ß" as it is, so "STRASSE" wouldn't find "Straße";
+ * upper-casing first turns it into "SS".
+ */
+export function fold(text: string): string {
+  return text.toUpperCase().toLowerCase();
+}

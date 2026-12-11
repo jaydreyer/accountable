@@ -6,9 +6,12 @@
     <link rel="icon" href="data:," />
     <title>Accountable</title>
     <script>
-      // Shows a remembered dark mode before the page first paints. The key is MODE_KEY in src/lib/mode.ts.
+      // Shows a remembered Dark, or System on a device set to dark, before the page first paints.
+      // The key is MODE_KEY in src/lib/mode.ts.
       try {
-        if (localStorage.getItem("accountable-mode") === "dark") document.documentElement.dataset.theme = "dark";
+        var theme = localStorage.getItem("accountable-mode");
+        var deviceDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (theme === "dark" || (theme === "system" && deviceDark)) document.documentElement.dataset.theme = "dark";
       } catch {
         // Storage is blocked, so the page opens in light mode.
       }

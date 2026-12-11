@@ -559,9 +559,9 @@ test("Add deal in a column starts at that stage, at the top", async ({ page, req
   await expect(form.getByLabel("Stage")).toHaveValue("proposal");
   await expect(form.getByLabel("Probability")).toHaveValue("40");
   await form.getByLabel("Name", { exact: true }).fill("Fresh");
-  await form.getByRole("combobox", { name: "Organization" }).click();
+  await form.getByRole("combobox", { name: "Organization", exact: true }).click();
   await page.getByRole("option", { name: "Board Co" }).click();
-  await form.getByRole("combobox", { name: "Main contact" }).click();
+  await form.getByRole("combobox", { name: "Main contact", exact: true }).click();
   await page.getByRole("option", { name: /Board Person/ }).click();
   await form.getByLabel("Value").fill("1000");
   await form.getByLabel("Close date").fill(isoDay(10));

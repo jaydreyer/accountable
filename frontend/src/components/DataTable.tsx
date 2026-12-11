@@ -1,9 +1,9 @@
 import {
   columnFilteringFeature,
+  constructFilterFn,
   createFilteredRowModel,
   createPaginatedRowModel,
   createSortedRowModel,
-  filterFn_includesString,
   globalFilteringFeature,
   rowPaginationFeature,
   rowSortingFeature,
@@ -17,10 +17,22 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { useAddress, type AddressChange } from "../lib/useAddress";
+import { fold } from "../lib/words";
 import { EmptyState } from "./EmptyState";
 import { LoadFailed } from "./LoadFailed";
 
 export const PAGE_SIZE = 50;
+
+/**
+ * Like TanStack's includesString, but folding case as the top-bar search does, so
+ * "Search all" opens a table showing every match the list counted (L3).
+ */
+const includesFolded = constructFilterFn({
+  filter: (dataValue: string | undefined, filterValue: string) => Boolean(dataValue?.includes(filterValue)),
+  autoRemove: (value: unknown) => value === undefined || value === null || value === "",
+  resolveFilterValue: (value: unknown) => fold(String(value)),
+  resolveDataValue: (value: unknown) => (value == null ? undefined : fold(String(value))),
+});
 
 const features = tableFeatures({
   rowSortingFeature,
@@ -28,7 +40,7 @@ const features = tableFeatures({
   columnFilteringFeature,
   globalFilteringFeature,
   filteredRowModel: createFilteredRowModel(),
-  filterFns: { includesString: filterFn_includesString },
+  filterFns: { includesFolded },
   rowPaginationFeature,
   paginatedRowModel: createPaginatedRowModel(),
 });
@@ -336,7 +348,7 @@ export function DataTable<T extends RowData>({
     data,
     getRowId: (row) => String(rowId(row)),
     autoResetPageIndex: false,
-    globalFilterFn: "includesString",
+    globalFilterFn: "includesFolded",
     getColumnCanGlobalFilter: (column) => searchable.has(column.id),
     state: {
       sorting: [sort],

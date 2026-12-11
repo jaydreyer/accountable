@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 
-import { ROOT, setup, start } from "./setup.mjs";
+import { ROOT, setup, start, withoutSupabase } from "./setup.mjs";
 import { chooseWorkers } from "./test-plan.mjs";
 import { readPlaywright, readPytest, readVitest, summarize } from "./test-report.mjs";
 
@@ -39,8 +39,9 @@ const folder = mkdtempSync(path.join(tmpdir(), "accountable-test-"));
 const report = (name) => path.join(folder, name);
 const text = (file) => readFileSync(report(file), "utf8");
 
+// Whatever .env or the shell holds, nothing the tests start can reach Supabase.
 const env = {
-  ...process.env,
+  ...withoutSupabase(process.env),
   ACCOUNTABLE_DB: report("test.db"),
   // Kept between runs to save filling it each time, and apart from the cache npm run dev uses.
   ACCOUNTABLE_VITE_CACHE: path.join(ROOT, "node_modules", ".vite-test"),

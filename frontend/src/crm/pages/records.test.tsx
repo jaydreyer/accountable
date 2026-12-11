@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryDefaults } from "../../App";
-import { META, mockApi, user } from "../../test-utils";
+import { META, mockApi, user, SAMPLE } from "../../test-utils";
 import type { ContactDetail, Deal as DealRecord, OrganizationDetail } from "../queries";
 import { Contact } from "./Contact";
 import { Deal } from "./Deal";
@@ -16,6 +16,7 @@ const FAILED = { status: 500, body: { detail: "Something went wrong." } };
 const NOTHING_LOGGED = { entries: [], total: 0 };
 
 const ORGANIZATION: OrganizationDetail = {
+  ...SAMPLE,
   id: 1,
   name: "Harbor & Pine",
   website: "https://harborpine.example",
@@ -26,6 +27,7 @@ const ORGANIZATION: OrganizationDetail = {
 };
 
 const CONTACT: ContactDetail = {
+  ...SAMPLE,
   id: 11,
   name: "Sam Carter",
   email: "sam@harborpine.example",
@@ -38,6 +40,7 @@ const CONTACT: ContactDetail = {
 };
 
 const DEAL: DealRecord = {
+  ...SAMPLE,
   id: 5,
   name: "Annual support",
   organization_id: 1,
@@ -530,5 +533,82 @@ describe("a deal's page", () => {
     show();
     await screen.findByRole("heading", { level: 1, name: "Annual support" });
     await waitFor(() => expect(document.title).toBe("Annual support | Accountable"));
+  });
+});
+
+describe("who added a record (R6, U12, U13)", () => {
+  const ADDED_BY_ALEX = {
+    created_at: "2026-10-31T15:00:00Z",
+    created_by_name: "Alex Rivera",
+    updated_at: "2026-10-31T15:00:00Z",
+    updated_by_name: "Alex Rivera",
+  };
+  const CHANGED_BY_JORDAN = {
+    ...ADDED_BY_ALEX,
+    updated_at: "2026-11-02T16:00:00Z",
+    updated_by_name: "jordan@accountable.test",
+  };
+
+  async function details() {
+    return within(await screen.findByRole("region", { name: "Details" }));
+  }
+
+  function showOrganization(people: object) {
+    mockApi({
+      ...LISTS,
+      "GET /organizations/1": { ...ORGANIZATION, ...people },
+      "GET /organizations/1/timeline?limit=50&offset=0": NOTHING_LOGGED,
+    });
+    showPage("/organizations/1", "/organizations/:id", <Organization />);
+  }
+
+  it("says who added it and when, under the details", async () => {
+    showOrganization(ADDED_BY_ALEX);
+
+    expect((await details()).getByText("Added by Alex Rivera on Oct 31, 2026")).toBeTruthy();
+    expect(screen.queryByText(/Last changed/)).toBeNull();
+  });
+
+  it("says who last changed it, once that's later than when it was added", async () => {
+    showOrganization(CHANGED_BY_JORDAN);
+
+    expect((await details()).getByText("Added by Alex Rivera on Oct 31, 2026")).toBeTruthy();
+    expect(panel("Details").getByText("Last changed by jordan@accountable.test on Nov 2, 2026")).toBeTruthy();
+  });
+
+  it("shows Sample data for a record nobody added", async () => {
+    showOrganization(SAMPLE);
+
+    expect((await details()).getByText("Sample data, added Oct 31, 2026")).toBeTruthy();
+    expect(screen.queryByText(/Added by/)).toBeNull();
+  });
+
+  it("gives the date of a change nobody is recorded against", async () => {
+    showOrganization({ ...SAMPLE, updated_at: "2026-11-02T16:00:00Z" });
+
+    expect((await details()).getByText("Last changed on Nov 2, 2026")).toBeTruthy();
+  });
+
+  it("shows on a contact's page", async () => {
+    mockApi({
+      ...LISTS,
+      "GET /contacts/11": { ...CONTACT, ...CHANGED_BY_JORDAN },
+      "GET /contacts/11/timeline?limit=50&offset=0": NOTHING_LOGGED,
+    });
+    showPage("/contacts/11", "/contacts/:id", <Contact />);
+
+    expect((await details()).getByText("Added by Alex Rivera on Oct 31, 2026")).toBeTruthy();
+    expect(panel("Details").getByText("Last changed by jordan@accountable.test on Nov 2, 2026")).toBeTruthy();
+  });
+
+  it("shows on a deal's page", async () => {
+    mockApi({
+      ...LISTS,
+      "GET /deals/5": { ...DEAL, ...ADDED_BY_ALEX },
+      "GET /deals/5/timeline?limit=50&offset=0": NOTHING_LOGGED,
+    });
+    showPage("/deals/5", "/deals/:id", <Deal />);
+
+    expect((await details()).getByText("Added by Alex Rivera on Oct 31, 2026")).toBeTruthy();
   });
 });

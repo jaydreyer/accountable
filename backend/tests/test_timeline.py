@@ -197,3 +197,16 @@ def test_a_timeline_can_be_read_to_the_end_however_long_it_is(api, make, kind):
     assert reply["total"] == 620
     assert len(seen) == 620
     assert len(set(seen)) == 620
+
+
+def test_activity_entries_say_who_added_them_and_stage_changes_dont(api, make):
+    deal = make.deal()
+    make.activity(deal_id=deal, description="Sample note", occurred_at=NOW - timedelta(days=2))
+    api.post(
+        "/api/activities", json={"deal_id": deal, "description": "Called them", "occurred_at": "2026-10-30T12:00:00Z"}
+    )
+    api.post(f"/api/deals/{deal}/move", json={"stage": "qualified"})
+
+    found = {entry["description"]: entry["added_by_name"] for entry in entries(api, f"/api/deals/{deal}")}
+
+    assert found == {"Moved from New to Qualified": None, "Called them": "Alex Rivera", "Sample note": None}

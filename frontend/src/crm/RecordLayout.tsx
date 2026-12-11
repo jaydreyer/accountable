@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { PageHeader } from "../components/PageHeader";
+import { formatDate } from "../lib/dates";
+import type { Recorded } from "./queries";
 
 type HeaderProps = { title: string; chips?: ReactNode; onEdit: () => void; onDelete: () => void };
 
@@ -50,6 +52,24 @@ export function Detail({ label, children }: { label: string; children: ReactNode
     <div className="flex items-baseline justify-between gap-4 py-1">
       <dt className="flex-none text-[13px] leading-[18px] font-semibold">{label}</dt>
       <dd className="min-w-0 text-right break-words">{children}</dd>
+    </div>
+  );
+}
+
+/** Who added the record and when, and who last changed it, if anyone has since (R6, U12, U13). */
+export function AddedBy({ record }: { record: Recorded }) {
+  const added = formatDate(record.created_at);
+  const changed = Date.parse(record.updated_at) !== Date.parse(record.created_at);
+  return (
+    <div className="mt-2 text-[13px] leading-[18px] text-muted">
+      <p>{record.created_by_name ? `Added by ${record.created_by_name} on ${added}` : `Sample data, added ${added}`}</p>
+      {changed && (
+        <p>
+          {record.updated_by_name
+            ? `Last changed by ${record.updated_by_name} on ${formatDate(record.updated_at)}`
+            : `Last changed on ${formatDate(record.updated_at)}`}
+        </p>
+      )}
     </div>
   );
 }

@@ -187,3 +187,25 @@ def test_usual_probabilities_are_the_intents():
         "won": 100,
         "lost": 0,
     }
+
+
+def test_a_stage_change_records_who_moved_it(make, deal_row, contact_row, database):
+    from accountable import users
+    from accountable.auth import Person
+
+    with db.writing() as conn:
+        users.remember(conn, Person(id="mover", email="mover@example.com", display_name=None))
+    contact = make.contact(status="lead")
+    deal = make.deal(main_contact_id=contact)
+
+    move(deal, "won", by="mover")
+
+    assert deal_row(deal).updated_by == "mover"
+    assert contact_row(contact).updated_by == "mover"
+
+
+def test_a_stage_change_with_nobody_records_nobody(make, deal_row, contact_row):
+    contact = make.contact(status="lead")
+    deal = make.deal(main_contact_id=contact)
+    move(deal, "won")
+    assert (deal_row(deal).updated_by, contact_row(contact).updated_by) == (None, None)

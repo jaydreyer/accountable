@@ -2,7 +2,9 @@ import { QueryClient, onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { queryDefaults } from "../App";
-import { ApiError, CONNECTION_MESSAGE, api, isConnectionLost, onReconnect } from "./api";
+import { TEST_TOKEN, fakeAuth, signOutForTest } from "../test-session";
+import { ApiError, CONNECTION_MESSAGE, SIGNED_OUT_MESSAGE, api, isConnectionLost, onReconnect } from "./api";
+import { CANT_REACH_SIGN_IN } from "./session";
 
 function reply(status: number, body?: unknown, contentType = "application/json") {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -14,6 +16,28 @@ function reply(status: number, body?: unknown, contentType = "application/json")
 async function failure(path = "/deals/1"): Promise<ApiError> {
   try {
     await api(path);
+  } catch (error) {
+    return error as ApiError;
+  }
+  throw new Error("Expected the request to fail");
+}
+
+/** Sends a request whose reply waits until the test gives it. */
+async function sentAndWaiting() {
+  let give: (value: Response) => void = () => {};
+  let sent = false;
+  vi.stubGlobal("fetch", () => {
+    sent = true;
+    return new Promise<Response>((resolve) => (give = resolve));
+  });
+  const request = api("/deals");
+  await vi.waitFor(() => expect(sent).toBe(true));
+  return { request, give: (value: Response) => give(value) };
+}
+
+async function failureOf(request: Promise<unknown>): Promise<ApiError> {
+  try {
+    await request;
   } catch (error) {
     return error as ApiError;
   }
@@ -38,8 +62,81 @@ describe("api", () => {
     vi.stubGlobal("fetch", fetchMock);
     await api("/organizations", { method: "POST", body: { name: "Acme" } });
     const init = fetchMock.mock.calls[0][1];
-    expect(init.headers).toEqual({ "Content-Type": "application/json" });
+    expect(init.headers).toEqual({ "Content-Type": "application/json", Authorization: `Bearer ${TEST_TOKEN}` });
     expect(init.body).toBe('{"name":"Acme"}');
+  });
+
+  it("sends the access token with every request", async () => {
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => reply(200, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    await api("/meta");
+    await api("/deals/1", { method: "DELETE" });
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init.headers).toEqual({ Authorization: `Bearer ${TEST_TOKEN}` });
+    }
+  });
+
+  it("signs this browser out when the backend refuses the token", async () => {
+    vi.stubGlobal("fetch", async () => reply(401, { detail: "Sign in first." }));
+    const error = await failure();
+    expect(error.message).toBe("Sign in first.");
+    expect(fakeAuth.signOuts).toEqual([{ scope: "local" }]);
+    expect(fakeAuth.session).toBeNull();
+  });
+
+  it("lets a refusal that arrives after someone else signs in leave their session alone", async () => {
+    const answer = await sentAndWaiting();
+    const pending = failureOf(answer.request);
+
+    signOutForTest();
+    fakeAuth.session = { access_token: "the-next-persons-token" };
+    fakeAuth.emit("SIGNED_IN");
+    answer.give(reply(401, { detail: "Sign in first." }));
+
+    expect((await pending).message).toBe(SIGNED_OUT_MESSAGE);
+    expect(fakeAuth.signOuts).toEqual([]);
+    expect(fakeAuth.session).toEqual({ access_token: "the-next-persons-token" });
+  });
+
+  it("keeps a reply meant for an earlier session from the next one", async () => {
+    const answer = await sentAndWaiting();
+    const pending = failureOf(answer.request);
+
+    signOutForTest();
+    fakeAuth.session = { access_token: "the-next-persons-token" };
+    fakeAuth.emit("SIGNED_IN");
+    answer.give(reply(200, [{ id: 7, name: "Annual support" }]));
+
+    expect((await pending).message).toBe(SIGNED_OUT_MESSAGE);
+  });
+
+  it("keeps the session when renewing it fails for now, and says so without sending", async () => {
+    fakeAuth.sessionError = new Error("Failed to fetch");
+    const fetchMock = vi.fn(async () => reply(401, { detail: "Sign in first." }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await failure();
+
+    expect(error.message).toBe(CANT_REACH_SIGN_IN);
+    expect(error.kind).toBe("server");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fakeAuth.signOuts).toEqual([]);
+    expect(fakeAuth.session).toEqual({ access_token: TEST_TOKEN });
+    fakeAuth.sessionError = null;
+  });
+
+  it("sends no token once signed out", async () => {
+    fakeAuth.session = null;
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => reply(200, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    await api("/meta");
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({});
+  });
+
+  it("says to check the internet connection and that Accountable is running", () => {
+    expect(CONNECTION_MESSAGE).toBe(
+      "Can't reach Accountable. Check your internet connection, and that it's still running.",
+    );
   });
 
   it("turns a 422 into messages per field", async () => {

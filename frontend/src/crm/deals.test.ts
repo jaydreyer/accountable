@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import cases from "../../../shared/expected-revenue-cases.json";
 import { applyMove, boardTotals, columns, expectedRevenue, figures, isLate, moveMessage, slideSteps } from "./deals";
 import type { Deal, Meta, MoveResult, Stage } from "./queries";
+import { SAMPLE } from "../test-utils";
 
 const TODAY = "2026-10-31";
 
@@ -17,6 +18,7 @@ const USUAL: Meta["stages"] = [
 
 function deal(id: number, stage: Stage, position: number, extra: Partial<Deal> = {}): Deal {
   return {
+    ...SAMPLE,
     id,
     name: `Deal ${id}`,
     organization_id: 1,

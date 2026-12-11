@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { META, mockApi, renderApp, user } from "../../test-utils";
+import { META, mockApi, renderApp, user, SAMPLE } from "../../test-utils";
 import type { Deal, Stage } from "../queries";
 import { Pipeline } from "./Pipeline";
 
@@ -10,6 +10,7 @@ const FAILED = { status: 500, body: { detail: "Something went wrong." } };
 
 function deal(id: number, stage: Stage, value: number, probability: number): Deal {
   return {
+    ...SAMPLE,
     id,
     name: `Deal ${id}`,
     organization_id: 1,

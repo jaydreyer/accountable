@@ -1,6 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import { LOCKFILE_MARGIN_MS, afterFailedInstall, commandFor, needsInstall, nodeProblem, uvProblem } from "./setup.mjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  LOCKFILE_MARGIN_MS,
+  SUPABASE_SETTINGS,
+  afterFailedInstall,
+  commandFor,
+  loadEnv,
+  missingSettings,
+  missingSettingsMessage,
+  needsInstall,
+  nodeProblem,
+  stopIfTaken,
+  testSignInEnv,
+  uvProblem,
+  withoutSupabase,
+} from "./setup.mjs";
 
 describe("nodeProblem", () => {
   it("accepts Node 24 and later", () => {
@@ -78,5 +97,145 @@ describe("commandFor", () => {
   it("runs commands directly elsewhere", () => {
     expect(commandFor("npm", ["install"], "darwin")).toEqual(["npm", ["install"]]);
     expect(commandFor("uv", ["sync"], "win32")).toEqual(["uv", ["sync"]]);
+  });
+});
+
+describe("loadEnv", () => {
+  const folders = [];
+
+  function envFile(text) {
+    const folder = mkdtempSync(path.join(tmpdir(), "accountable-env-"));
+    folders.push(folder);
+    const file = path.join(folder, ".env");
+    writeFileSync(file, text);
+    return file;
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+
+  it("reads the settings into the environment", () => {
+    vi.stubEnv("ACCOUNTABLE_TEST_SIGN_IN", "");
+    vi.stubEnv("SUPABASE_URL", undefined);
+    expect(loadEnv(envFile("SUPABASE_URL=https://example.supabase.co\n"))).toBe(true);
+    expect(process.env.SUPABASE_URL).toBe("https://example.supabase.co");
+  });
+
+  it("lets a setting already in the environment win", () => {
+    vi.stubEnv("ACCOUNTABLE_TEST_SIGN_IN", "");
+    vi.stubEnv("SUPABASE_URL", "https://already.example");
+    loadEnv(envFile("SUPABASE_URL=https://example.supabase.co\n"));
+    expect(process.env.SUPABASE_URL).toBe("https://already.example");
+  });
+
+  it("does nothing without a file", () => {
+    vi.stubEnv("ACCOUNTABLE_TEST_SIGN_IN", "");
+    expect(loadEnv(path.join(tmpdir(), "no-such-folder", ".env"))).toBe(false);
+  });
+
+  it("never reads it while the test sign-in is on", () => {
+    vi.stubEnv("ACCOUNTABLE_TEST_SIGN_IN", "1");
+    vi.stubEnv("SUPABASE_URL", undefined);
+    expect(loadEnv(envFile("SUPABASE_URL=https://example.supabase.co\n"))).toBe(false);
+    expect(process.env.SUPABASE_URL).toBeUndefined();
+  });
+});
+
+describe("withoutSupabase", () => {
+  it("takes out the three settings and leaves the rest", () => {
+    const env = {
+      PATH: "/bin",
+      DATABASE_URL: "postgresql://x",
+      SUPABASE_URL: "https://x",
+      SUPABASE_PUBLISHABLE_KEY: "k",
+    };
+    expect(withoutSupabase(env)).toEqual({ PATH: "/bin" });
+    expect(env.DATABASE_URL).toBe("postgresql://x");
+  });
+});
+
+describe("missingSettings", () => {
+  it("names each missing or blank setting", () => {
+    expect(missingSettings({ DATABASE_URL: "postgresql://x", SUPABASE_URL: "  " })).toEqual([
+      "SUPABASE_URL",
+      "SUPABASE_PUBLISHABLE_KEY",
+    ]);
+  });
+
+  it("is empty when all three are there", () => {
+    expect(missingSettings(Object.fromEntries(SUPABASE_SETTINGS.map((name) => [name, "set"])))).toEqual([]);
+  });
+
+  it("says what's missing, where to find it and how to try Accountable without it", () => {
+    const message = missingSettingsMessage(["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"]);
+    expect(message).toContain(".env is missing SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY.");
+    expect(message).toContain("docs/STATUS.md");
+    expect(message).toContain("npm run dev:local");
+  });
+});
+
+describe("testSignInEnv", () => {
+  it("points at the stand-in on the backend's own port, never at Supabase", () => {
+    const env = testSignInEnv(
+      {
+        PATH: "/bin",
+        DATABASE_URL: "postgresql://x",
+        SUPABASE_URL: "https://real.example",
+        SUPABASE_PUBLISHABLE_KEY: "k",
+      },
+      8123,
+    );
+    expect(env).toEqual({
+      PATH: "/bin",
+      ACCOUNTABLE_TEST_SIGN_IN: "1",
+      SUPABASE_URL: "http://127.0.0.1:8123/test-auth",
+      SUPABASE_PUBLISHABLE_KEY: "test-sign-in",
+    });
+  });
+});
+
+/** Holds a free port on one address, as another app would. */
+async function holdPort(host) {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, host, resolve));
+  return { port: server.address().port, release: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+describe("stopIfTaken", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function watchStop() {
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    return { exit, error };
+  }
+
+  it("carries on when the port is free", async () => {
+    const held = await holdPort("127.0.0.1");
+    await held.release();
+    const { exit } = watchStop();
+    await stopIfTaken(held.port);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("stops with a plain message when another app holds the port", async () => {
+    const held = await holdPort("127.0.0.1");
+    const { exit, error } = watchStop();
+    await stopIfTaken(held.port);
+    await held.release();
+    expect(error).toHaveBeenCalledWith(`Port ${held.port} is in use. Is Accountable already running?`);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("stops when the port is taken only on the other local address", async () => {
+    const held = await holdPort("::1");
+    const { exit } = watchStop();
+    await stopIfTaken(held.port);
+    await held.release();
+    expect(exit).toHaveBeenCalledWith(1);
   });
 });

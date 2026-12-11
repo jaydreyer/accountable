@@ -150,7 +150,6 @@ From a walk through the running app with the sample data, in both modes, at 1440
 - **Email and phone as links:** contact emails and phone numbers are plain text in the table and on the record page. They could open the mail app or dial.
 - **Cut-off emails:** the Contacts table cuts most email addresses off at 1440px wide, so the column could be wider.
 - **All follow-ups in one place:** the dashboard lists 6 overdue and 10 upcoming in a small scrolling panel, and there's no page that lists them all.
-- **Search everything:** a search box in the top bar that finds organizations, contacts and deals at once.
 - **Fix a late deal in one step:** a late deal's close date can only be moved through the full Edit form. A quick "move close date" on the deal page or its card would help.
 - **Won and Lost keep growing:** the Pipeline's Won column already holds 32 deals from all time. Showing this quarter by default, with a way to see older ones, would keep it short.
 - **Find a card on the Pipeline:** there's no search or filter on the board, such as by organization.
@@ -159,7 +158,28 @@ From a walk through the running app with the sample data, in both modes, at 1440
 
 ## Running Accountable
 
-This runs on your own computer, and nothing you enter leaves it.
+`npm run dev` and `npm start` use the team's data on Supabase. `npm run dev:local` runs everything on your own computer instead, with the local file `data/accountable.db`, and nothing you enter leaves it.
+
+### Set up Supabase, once
+
+1. In a Supabase project, open **Connect** and copy the **Session pooler** connection string, with the database password filled in. It works from networks that only have IPv4, such as Render's.
+2. Copy `.env.example` to `.env` and fill in its three settings: `DATABASE_URL` is that connection string, `SUPABASE_URL` is the project URL, and `SUPABASE_PUBLISHABLE_KEY` is the project's publishable key. `.env` is never committed.
+3. In Authentication's sign-in settings, turn off new sign-ups, so only the people you add can sign in.
+4. Add each person in Authentication's Users list, with an email and a password. A person's name shows from `display_name` in their user metadata, or their email if that's blank.
+
+The first start creates the tables in Supabase, and `npm run seed` fills them with the sample data.
+
+### Without Supabase
+
+`npm run dev:local` needs no `.env`. Sign in as one of the made-up people in `e2e/people.json`, with the password written there. `npm run seed -- --local` and `npm run empty -- --local` work on the local file.
+
+### Like Render does
+
+`npm start` builds the frontend and runs it and the API as one server at <http://localhost:8765>, against Supabase, the way Render runs it.
+
+### Render
+
+`render.yaml` describes one free web service. In Render, create a Blueprint from this repository, and Render asks for the three settings in `.env`. It deploys `main` once CI passes. A free service sleeps when nobody's used it for a while, so the first visit after that takes about a minute.
 
 ### Install two things, once
 
@@ -201,7 +221,7 @@ Both tell you what will be lost and only go ahead if you type `yes`. Both are sa
 
 ### Back up your data
 
-Everything lives in one file, `data/accountable.db`. Copy that file somewhere safe to back it up. There's no undo, and nothing is backed up for you, so if the file is lost or this folder is deleted, your records go with it.
+On Supabase, the team's data is in its Postgres database: check which backups your Supabase plan includes. Under `npm run dev:local`, everything lives in one file, `data/accountable.db`. Copy that file somewhere safe to back it up. There's no undo, and nothing backs that file up for you, so if it's lost or this folder is deleted, its records go with it.
 
 ### Not yet proven
 
@@ -221,3 +241,61 @@ Two project subagents live in `.claude/agents/`, built on the `subagents` branch
 - **ui-check** (Sonnet) opens the running app with the Playwright MCP server, takes a screenshot of every page in both modes, checks each against the brand skill and `docs/spec.md`, and reports what's broken or off-brand. It has no tools that edit files, saves its screenshots in `.playwright-mcp/`, which git ignores, and doesn't save anything in the app.
 
 Claude Code loads new subagents when a session starts, and the reviewer's hook only runs once the folder is trusted.
+
+## Spec split by area
+
+On the `multi-user` branch, `docs/spec.md` became a short summary of the whole product with an index, and its detail moved word for word into one file per area in `docs/specs/`: decisions, shell, records, deals, activities, dashboard, data, architecture, visual design and quality. What the spec says didn't change. `AGENTS.md` now says to read the summary first, then only the area files a change touches, and to update the spec files a change affects in the same change. `docs/REVIEW.md`'s spec passes and the reviewer and ui-check subagents now cover the area files.
+
+## Multi-user: design
+
+On the `multi-user` branch, the spec now describes Accountable as it will be once sign-in, search and the user menu are merged. Two area files are new, `docs/specs/sign-in.md` and `docs/specs/search.md`, and the others gained Supabase, Render, who added each record, the System theme and the local and test sign-in.
+
+## Multi-user: build
+
+Built on the `multi-user` branch, following `docs/changes/multi-user/plan.md`. All three phases are built, and `npm run check` passes with 1,879 tests as of 2026-12-10. ui-check against `npm run dev:local` found nothing broken. Two things it raised are fixed: the search box now tells screen readers its list is closed after Escape (cmdk always marked it open), and in dark mode the pickers, the search list and the user menu have a 1px Float edge, because their shadow can't show on a black panel. `npm start` now checks its port before building and stops with the same plain "Port 8765 is in use" message as `npm run dev`, instead of the server's own error. Not yet done: the full check by hand from `quality.md`, and the project owner's run of `npm start` against Supabase.
+
+- **Phase 1, sign-in and the database:** the backend reads Postgres on Supabase when `DATABASE_URL` is set, and the local SQLite file otherwise. Migrations take a Postgres advisory lock, and `0003` adds `users` plus `created_by` and `updated_by` on organizations, contacts, deals and activities, with row-level security on every table. Every API route checks the Supabase token against Supabase's published keys and answers 401 "Sign in first." without one. The sign-in screen signs in through Supabase Auth, and every record page and timeline says who added it, with "Sample data" for the records nobody added. The tests and `npm run dev:local` use a stand-in for Supabase Auth inside the backend, with the made-up people in `e2e/people.json`, so they never reach Supabase. `render.yaml` describes the Render service.
+- **Phase 2, search:** the top bar's search box finds organizations, contacts and deals by any part of their name. At the Q1 limits its reply arrives in about 4ms.
+- **Phase 3, the user menu:** the round button with your initials opens a menu with your name and email, the Light, Dark and System themes, and Sign out. The Dark mode button is gone.
+
+Three things in the build differ from the plan's wording, and may want a line in the spec:
+
+- The route dependency that writes the `users` row is `users.signed_in`, not `auth.signed_in`, because `auth.py` checks tokens and must not import `users.py`.
+- A new record's `updated_at` is set to its `created_at` exactly, so "Last changed by" shows only once the record has really changed.
+- The stand-in keeps a refresh token good until the session ends, unlike Supabase, because the end-to-end tests share one session across pages.
+
+The backend fetches Supabase's keys directly, past any proxy, when they're on this computer, as the stand-in's are. That keeps `dev:local` working with every proxy pointed at a dead port.
+
+## Multi-user: review
+
+The reviewer agent checked `multi-user` against `main` and found two important problems, both now fixed:
+
+- **A removed person kept access until their token ran out.** The backend checks tokens without asking Supabase, as the plan chose, so `sign-in.md` U5 and U10 now say a removed person is signed out within the hour, not on their next request.
+- **Made-up tokens could stall the API while Supabase was out of reach.** A failed fetch of Supabase's keys didn't count towards the once-a-minute limit, and the fetch held the lock every token check waited on. A failed fetch now counts, and a token whose key is already in hand never waits on a fetch. `test_auth.py` covers both.
+
+Left open from the same review: the user cache in `users.remember` is set before the commit, signing out doesn't end the session in Supabase (`scope: "local"`), legacy HS256 projects get a plain 401, Render's health check against the trusted hosts, and a request in flight at sign-out refilling the cleared cache.
+
+## Multi-user: independent review
+
+`docs/INDEPENDENT_REVIEW.md` found 13 important problems. Twelve are fixed, each with tests, and the thirteenth was a decision for the project owner, now recorded:
+
+1. **Upgrading SQLite could give out a deleted record's id again.** Migration `0003` rebuilt four tables and lost their id counters. `db.keeping_id_counters` now keeps them across a rebuild, and two migration tests delete the highest id before upgrading.
+2. **Postgres couldn't store deals over about $2.1 billion.** Migration `0004` widens `deals.value` to a big integer. An organization's open value is cast back to a whole number, because Postgres sums a big integer as a decimal.
+3. **`/index.html` asked for by name had none of the page's security headers.** It now gets the same headers as every other address.
+4. **A deal move finishing after sign-out could put the last person's deals back.** Each sign-in now gets its own query client, so anything a write puts back afterwards goes into a client nobody shows.
+5. **A late 401 could sign out the next person.** Each sign-in gets a new number, and a reply to an earlier one is thrown away before it can sign anyone out or reach the screen.
+6. **A failed renewal could sign someone out.** supabase-js keeps the session when renewing fails for a reason that may pass, so the request now fails with "Can't reach the sign-in service." instead of going out with no token.
+7. **`npm run seed` and `npm run empty` could delete records added while the question waited.** They count again under the write lock, and if anything changed they change nothing, show the new counts and ask again.
+8. **A person's row that failed to commit was never written again.** The remembered-people cache is now set only after the commit.
+9. **Deleting an organization or contact left its contacts and deals saying they were last changed by someone else.** The links are now blanked by the API, recording who did it and when.
+10. **Enter could open a match from the last search.** Its matches stay in view while the new search is on its way, but can't be chosen.
+11. **"Search all" could open a table showing fewer matches than the list counted.** The tables now fold case as the top-bar search does, so "STRASSE" finds "Straße".
+12. **The theme stopped following the device once signed out.** The app follows it above the sign-in screen, and a theme the browser wouldn't store now survives signing out and in again.
+
+Number 13, the network requirement against `docs/STANDARDS.md`, is settled: the project owner agreed an exception for Supabase and Render, recorded under Risks in `docs/changes/multi-user/plan.md`. Still open: the review's two smaller gaps, setup notes for asymmetric signing keys and the stand-in's refresh tokens in the spec, are also open. A Postgres database was never available here, so the `0004` migration and the cast sum are tested on SQLite and by the Postgres type in the table definition only.
+
+## Multi-user: CI test limit
+
+The first CI run of this branch failed five tests that went over the one-second limit, although each takes well under it here: the two `DataTable` paging tests take 117ms and 211ms here, and took 1.1s and 1.2s on CI. The project owner decided the limit stays one second on this computer and is 5 seconds on CI, where GitHub sets `CI`. Both `backend/tests/conftest.py` and `frontend/vite.config.ts` read it.
+
+The second CI run passed those five, and failed "can be read to the end however long it is" in `Timeline.test.tsx`, at 21.4s against its own 20s. It had taken 16s to 18s on every earlier run, and 1.6s here, over the one-second rule. Timeline entries are now memoized with handlers that never change, so Show more draws only the new page, and the test finds the button and counts entries without Testing Library's whole-page queries. It now takes about 0.6s here.

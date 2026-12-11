@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import { addActivity, addLinkedDeal, card, column, dropAtEnd, isoDay, resetToSampleData } from "./helpers";
@@ -11,8 +11,8 @@ const SIZES = [
   { width: 1440, height: 900 },
 ];
 
-async function recordPaths(page: Page) {
-  const get = async (route: string) => (await (await page.request.get(`/api${route}`)).json())[0].id;
+async function recordPaths(request: APIRequestContext) {
+  const get = async (route: string) => (await (await request.get(`/api${route}`)).json())[0].id;
   return [
     `/organizations/${await get("/organizations")}`,
     `/contacts/${await get("/contacts")}`,
@@ -21,9 +21,9 @@ async function recordPaths(page: Page) {
 }
 
 for (const size of SIZES) {
-  test(`no screen scrolls sideways at ${size.width} by ${size.height}`, async ({ page }) => {
+  test(`no screen scrolls sideways at ${size.width} by ${size.height}`, async ({ page, request }) => {
     await page.setViewportSize(size);
-    for (const path of [...SECTIONS, ...(await recordPaths(page))]) {
+    for (const path of [...SECTIONS, ...(await recordPaths(request))]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -99,11 +99,12 @@ for (const mode of MODES) {
     await openIn(page, mode);
     await page.goto("/organizations");
     await expect(page.locator("tbody tr").first()).toBeVisible();
-    const table = await tabThrough(page, 19);
+    const table = await tabThrough(page, 21);
     for (const name of [
       "A Dashboard",
       "A Deals",
-      "BUTTON Dark mode",
+      "INPUT Search organizations, contacts and deals",
+      "BUTTON Your account",
       "BUTTON Add organization",
       "INPUT Search organizations",
       "BUTTON Name",

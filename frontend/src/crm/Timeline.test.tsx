@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mockApi, renderApp, user } from "../test-utils";
@@ -15,6 +15,7 @@ function activity(id: number, extra: Partial<TimelineEntry> = {}): TimelineEntry
     follow_up_date: null,
     follow_up_done: false,
     about: { kind: "deal", id: 7, name: "Annual support" },
+    added_by_name: null,
     ...extra,
   };
 }
@@ -28,6 +29,7 @@ const STAGE_CHANGE: TimelineEntry = {
   follow_up_date: null,
   follow_up_done: false,
   about: { kind: "deal", id: 7, name: "Annual support" },
+  added_by_name: null,
 };
 
 function entriesFrom(first: number, count: number): TimelineEntry[] {
@@ -99,6 +101,25 @@ describe("an entry", () => {
     expect(entry.getByText("Stage change")).toBeTruthy();
     expect(entry.queryByRole("button")).toBeNull();
   });
+
+  it("shows who added an activity (A4)", async () => {
+    show({ [FIRST_PAGE]: reply([activity(1, { added_by_name: "Alex Rivera" })]) });
+    const entry = within(await entryNamed("Activity 1"));
+    expect(entry.getByText("Added by Alex Rivera")).toBeTruthy();
+  });
+
+  it("shows Sample data for an activity nobody added (U13)", async () => {
+    show({ [FIRST_PAGE]: reply([activity(1)]) });
+    const entry = within(await entryNamed("Activity 1"));
+    expect(entry.getByText("Sample data")).toBeTruthy();
+  });
+
+  it("names nobody on a stage change", async () => {
+    show({ [FIRST_PAGE]: reply([STAGE_CHANGE]) });
+    const entry = within(await entryNamed("Moved from Proposal to Negotiation"));
+    expect(entry.queryByText("Sample data")).toBeNull();
+    expect(entry.queryByText(/Added by/)).toBeNull();
+  });
 });
 
 describe("the timeline", () => {
@@ -139,7 +160,8 @@ describe("the timeline", () => {
     expect(Math.max(...limits)).toBe(50);
   });
 
-  // Ten pages, each redrawing the whole list: about 2s here, but over the 5s default on GitHub's runner.
+  // Eleven pages, past the API's 500 cap on limit. About 0.6s here, and up to ten times that
+  // on GitHub's runner, so it keeps more than CI's 5s limit.
   it("can be read to the end however long it is", { timeout: 20_000 }, async () => {
     const total = 525;
     const routes: Record<string, TimelineReply> = {};
@@ -151,12 +173,18 @@ describe("the timeline", () => {
     }
     show(routes);
     await entryNamed("Activity 50");
-    while (screen.queryByRole("button", { name: "Show more" })) {
-      const before = screen.getAllByTestId("timeline-entry").length;
-      await user().click(screen.getByRole("button", { name: "Show more" }));
-      await waitFor(() => expect(screen.getAllByTestId("timeline-entry").length).toBeGreaterThan(before));
+    // Testing Library's queries walk the whole page, which grows slow past 500 entries,
+    // so the loop looks at the buttons and entries directly.
+    const entries = () => document.querySelectorAll('[data-testid="timeline-entry"]').length;
+    const showMore = () =>
+      [...document.querySelectorAll("button")].find((button) => button.textContent === "Show more");
+    for (let more = showMore(); more; more = showMore()) {
+      const before = entries();
+      fireEvent.click(more);
+      await waitFor(() => expect(entries()).toBeGreaterThan(before));
     }
-    expect(screen.getAllByTestId("timeline-entry")).toHaveLength(total);
+    expect(entries()).toBe(total);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
   it("keeps what's showing if Show more fails, and can try again", async () => {

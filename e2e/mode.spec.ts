@@ -1,7 +1,15 @@
-import type { Locator, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { emptyDatabase, resetToSampleData, turnOnDarkMode } from "./helpers";
+import {
+  ALEX,
+  chooseTheme,
+  emptyDatabase,
+  expectChosen,
+  resetToSampleData,
+  signInOnScreen,
+  turnOnDarkMode,
+} from "./helpers";
 
 test.beforeAll(resetToSampleData);
 
@@ -10,8 +18,6 @@ const DARK_PAGE = "rgb(4, 35, 46)";
 const BLACK = "rgb(0, 0, 0)";
 const SEA_MIST = "rgb(205, 216, 219)";
 
-const modeButton = (page: Page) =>
-  page.getByRole("button", { name: "Dark mode" });
 const html = (page: Page) => page.locator("html");
 
 function style(
@@ -32,9 +38,9 @@ async function shadow(locator: Locator) {
   return layers.split(/,\s*(?=rgba?\()/).at(-1);
 }
 
-async function recordPaths(page: Page) {
+async function recordPaths(request: APIRequestContext) {
   const first = async (route: string) =>
-    (await (await page.request.get(`/api${route}`)).json())[0].id;
+    (await (await request.get(`/api${route}`)).json())[0].id;
   return [
     `/organizations/${await first("/organizations")}`,
     `/contacts/${await first("/contacts")}`,
@@ -42,61 +48,89 @@ async function recordPaths(page: Page) {
   ];
 }
 
-test("a fresh browser opens in light mode", async ({ page }) => {
+test("a fresh browser opens in light mode, with Light chosen in the menu", async ({
+  page,
+}) => {
   await page.goto("/");
-  await expect(modeButton(page)).toHaveAttribute("aria-pressed", "false");
+  await expectChosen(page, "Light");
   await expect(html(page)).not.toHaveAttribute("data-theme", "dark");
   expect(await style(page.locator("body"), "backgroundColor")).toBe(LIGHT_PAGE);
 });
 
-test("the button turns dark mode on at once, and it's remembered after a reload", async ({
+test("Dark from the menu shows at once and is remembered after a reload, and Light puts it back", async ({
   page,
 }) => {
   await page.goto("/");
   await turnOnDarkMode(page);
-  await expect(modeButton(page)).toHaveAttribute("aria-pressed", "true");
   expect(await style(page.locator("body"), "backgroundColor")).toBe(DARK_PAGE);
   expect(await style(page.getByRole("banner"), "backgroundColor")).toBe(BLACK);
 
   await page.reload();
   await expect(html(page)).toHaveAttribute("data-theme", "dark");
-  await expect(modeButton(page)).toHaveAttribute("aria-pressed", "true");
+  await expectChosen(page, "Dark");
   expect(await style(page.locator("body"), "backgroundColor")).toBe(DARK_PAGE);
 
-  await modeButton(page).click();
+  await chooseTheme(page, "Light");
   await expect(html(page)).toHaveAttribute("data-theme", "light");
   await page.reload();
-  await expect(modeButton(page)).toHaveAttribute("aria-pressed", "false");
+  await expectChosen(page, "Light");
   expect(await style(page.locator("body"), "backgroundColor")).toBe(LIGHT_PAGE);
 });
 
-test("a remembered dark mode is set before the app's code runs, so light mode never flashes", async ({
+test("System follows the device's setting, the moment it changes, and after a reload", async ({
   page,
 }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
-  await turnOnDarkMode(page);
-
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/src/main.tsx", async (route) => {
-    await held;
-    await route.continue();
-  });
-  const reloaded = page.reload();
-  await page.waitForFunction(() => document.body !== null);
-  expect(
-    await page.evaluate(
-      () => document.getElementById("root")?.childElementCount,
-    ),
-  ).toBe(0);
+  await chooseTheme(page, "System");
   await expect(html(page)).toHaveAttribute("data-theme", "dark");
-  release();
-  await reloaded;
-  await expect(modeButton(page)).toHaveAttribute("aria-pressed", "true");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(html(page)).toHaveAttribute("data-theme", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(html(page)).toHaveAttribute("data-theme", "dark");
+
+  await page.reload();
+  await expect(html(page)).toHaveAttribute("data-theme", "dark");
+  await expectChosen(page, "System");
+  expect(await style(page.locator("body"), "backgroundColor")).toBe(DARK_PAGE);
 });
 
-test("the button is in the top bar on every screen, and works on each", async ({
+for (const [theme, device] of [
+  ["Dark", "light"],
+  ["System", "dark"],
+] as const) {
+  test(`a remembered ${theme} on a ${device} device is set before the app's code runs, so light mode never flashes`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: device });
+    await page.goto("/");
+    await chooseTheme(page, theme);
+    await expect(html(page)).toHaveAttribute("data-theme", "dark");
+
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/src/main.tsx", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const reloaded = page.reload();
+    await page.waitForFunction(() => document.body !== null);
+    expect(
+      await page.evaluate(
+        () => document.getElementById("root")?.childElementCount,
+      ),
+    ).toBe(0);
+    await expect(html(page)).toHaveAttribute("data-theme", "dark");
+    release();
+    await reloaded;
+    await expectChosen(page, theme);
+  });
+}
+
+test("the menu is in the top bar on every screen, and works on each", async ({
   page,
+  request,
 }) => {
   await page.goto("/");
   const paths = [
@@ -105,26 +139,24 @@ test("the button is in the top bar on every screen, and works on each", async ({
     "/contacts",
     "/deals",
     "/pipeline",
-    ...(await recordPaths(page)),
+    ...(await recordPaths(request)),
     "/nope",
   ];
   for (const path of paths) {
     await page.goto(path);
-    const button = page
-      .getByRole("banner")
-      .getByRole("button", { name: "Dark mode" });
-    const before = await button.getAttribute("aria-pressed");
-    await button.click();
-    await expect(button, path).toHaveAttribute(
-      "aria-pressed",
-      before === "true" ? "false" : "true",
+    const dark = (await html(page).getAttribute("data-theme")) === "dark";
+    await chooseTheme(page, dark ? "Light" : "Dark");
+    await expect(html(page), path).toHaveAttribute(
+      "data-theme",
+      dark ? "light" : "dark",
     );
   }
 });
 
-test("with storage that refuses, the button still works for the visit and the app opens light next time", async ({
+test("with storage that refuses, the menu still works for the visit and the app opens light next time", async ({
   page,
 }) => {
+  // Supabase then keeps the session in memory only, so each visit starts at the sign-in screen.
   await page.addInitScript(() => {
     const refuse = () => {
       throw new DOMException("The storage is blocked", "SecurityError");
@@ -133,27 +165,31 @@ test("with storage that refuses, the button still works for the visit and the ap
     Storage.prototype.setItem = refuse;
   });
   await page.goto("/");
-  await expect(modeButton(page)).toHaveAttribute("aria-pressed", "false");
+  await signInOnScreen(page, ALEX.email);
+  await expectChosen(page, "Light");
   await turnOnDarkMode(page);
   expect(await style(page.locator("body"), "backgroundColor")).toBe(DARK_PAGE);
 
   await page.reload();
-  await expect(modeButton(page)).toHaveAttribute("aria-pressed", "false");
+  await signInOnScreen(page, ALEX.email);
+  await expectChosen(page, "Light");
   expect(await style(page.locator("body"), "backgroundColor")).toBe(LIGHT_PAGE);
 });
 
-test("emptying and reseeding the data leave dark mode on", async ({ page }) => {
+test("emptying and reseeding the data leave dark mode on", async ({
+  page,
+}) => {
   await page.goto("/deals");
   await turnOnDarkMode(page);
   try {
     emptyDatabase();
     await page.reload();
     await expect(page.getByText("No deals yet")).toBeVisible();
-    await expect(modeButton(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(html(page)).toHaveAttribute("data-theme", "dark");
 
     resetToSampleData();
     await page.reload();
-    await expect(modeButton(page)).toHaveAttribute("aria-pressed", "true");
+    await expectChosen(page, "Dark");
     expect(await style(page.locator("body"), "backgroundColor")).toBe(
       DARK_PAGE,
     );
@@ -192,7 +228,7 @@ test.describe("in dark mode", () => {
     expect(await style(form, "backgroundColor")).toBe(BLACK);
     expect(await shadow(form)).toBe("rgba(0, 0, 0, 0.6) 0px 12px 40px 0px");
 
-    await form.getByRole("combobox", { name: "Organization" }).click();
+    await form.getByRole("combobox", { name: "Organization", exact: true }).click();
     const picker = page.getByRole("dialog").last();
     expect(await style(picker, "backgroundColor")).toBe(BLACK);
     expect(await shadow(picker)).toBe("rgba(0, 0, 0, 0.5) 0px 8px 28px 0px");
@@ -327,6 +363,7 @@ test.describe("text in dark mode", () => {
 
   test("reaches 4.5:1 on every screen, apart from the agreed exceptions", async ({
     page,
+    request,
   }) => {
     const paths = [
       "/",
@@ -334,7 +371,7 @@ test.describe("text in dark mode", () => {
       "/contacts",
       "/deals",
       "/pipeline",
-      ...(await recordPaths(page)),
+      ...(await recordPaths(request)),
       "/nope",
     ];
     for (const path of paths) {
@@ -349,7 +386,7 @@ test.describe("text in dark mode", () => {
     await page.getByRole("button", { name: "Add deal" }).click();
     await page
       .getByRole("dialog", { name: "Add deal" })
-      .getByRole("combobox", { name: "Organization" })
+      .getByRole("combobox", { name: "Organization", exact: true })
       .click();
     expect(await lowContrastText(page, '[role="dialog"]')).toEqual([]);
   });

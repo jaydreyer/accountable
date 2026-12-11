@@ -21,7 +21,7 @@ function block(opening: string): Record<string, string> {
 const light = block("@theme");
 const dark = { ...light, ...block('[data-theme="dark"]') };
 
-// Light mode has to look exactly as it did before dark mode, so these are pinned.
+// Light mode has to look exactly as it did before dark mode, so these are pinned, with the tokens added since.
 const LIGHT = {
   "color-page": "#f0f4f5",
   "color-panel": "#ffffff",
@@ -49,6 +49,8 @@ const LIGHT = {
   "color-rule": "#cdd8db",
   "color-backdrop": "color-mix(in oklab, #073b4c 40%, transparent)",
   "color-label-halo": "transparent",
+  "color-avatar": "#ffc145",
+  "color-float-edge": "transparent",
   "shadow-tooltip": "0 6px 20px rgba(7, 59, 76, 0.18)",
   "shadow-picker": "0 8px 28px rgba(7, 59, 76, 0.2)",
   "shadow-drag": "0 10px 28px rgba(7, 59, 76, 0.22)",
@@ -85,6 +87,7 @@ describe("light mode colors", () => {
     ["on-bright", "sea-green", 4.5],
     ["on-bright", "marigold", 4.5],
     ["on-bright", "coral", 4.5],
+    ["on-bright", "avatar", 4.5],
     ["on-strong", "chip-info", 4.5],
     ["on-strong", "chip-alert", 4.5],
   ])("%s on %s reaches %s:1", (text, background, ratio) => {
@@ -111,6 +114,7 @@ const DARK = {
   "color-rule": "#8aa4ad",
   "color-backdrop": "color-mix(in oklab, #000000 60%, transparent)",
   "color-label-halo": "#000000",
+  "color-float-edge": "#1b3a45",
   "shadow-tooltip": "0 6px 20px rgba(0, 0, 0, 0.5)",
   "shadow-picker": "0 8px 28px rgba(0, 0, 0, 0.5)",
   "shadow-drag": "0 10px 28px rgba(0, 0, 0, 0.6)",
@@ -128,6 +132,7 @@ const SAME_IN_BOTH = [
   "color-chip-alert",
   "color-on-bright",
   "color-on-strong",
+  "color-avatar",
 ];
 
 describe("dark mode colors", () => {

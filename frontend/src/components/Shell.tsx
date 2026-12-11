@@ -1,12 +1,14 @@
+import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router";
 import { Toaster } from "sonner";
 
 import { formatDate } from "../lib/dates";
-import { useMode } from "../lib/mode";
+import { useTheme } from "../lib/mode";
+import { signOut } from "../lib/session";
 import { useToday } from "../lib/useToday";
 import { ConnectionMessage } from "./ConnectionMessage";
 import { Icon, type IconName } from "./Icon";
-import { ModeButton } from "./ModeButton";
+import { UserMenu, type Person } from "./UserMenu";
 
 const SECTIONS: { to: string; label: string; icon: IconName }[] = [
   { to: "/", label: "Dashboard", icon: "dashboard" },
@@ -16,9 +18,17 @@ const SECTIONS: { to: string; label: string; icon: IconName }[] = [
   { to: "/pipeline", label: "Pipeline", icon: "pipeline" },
 ];
 
-export function Shell() {
+type Props = {
+  /** The search box, from the area that searches. */
+  search?: ReactNode;
+  /** The signed-in person, once known. */
+  person?: Person;
+};
+
+/** The top bar and the page under it. */
+export function Shell({ search, person }: Props) {
   const today = useToday();
-  const [mode, setMode] = useMode();
+  const { theme, mode, changeTheme } = useTheme();
   return (
     <div className="flex min-h-screen flex-col">
       <header className="mx-5 mt-3 flex h-14 flex-none items-center gap-7 rounded-panel bg-panel pr-[18px] pl-5">
@@ -41,8 +51,9 @@ export function Shell() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3">
+          {search}
           <span className="num text-[13px] text-muted">{formatDate(today)}</span>
-          <ModeButton mode={mode} onChange={setMode} />
+          <UserMenu person={person} theme={theme} onThemeChange={changeTheme} onSignOut={() => void signOut()} />
         </div>
       </header>
       <ConnectionMessage />

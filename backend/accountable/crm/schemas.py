@@ -169,6 +169,16 @@ def _sent_not_null(value: Any, info: ValidationInfo) -> Any:
     return value
 
 
+class Recorded(BaseModel):
+    """When a record was added and last changed, and by whom. A blank name means nobody
+    added it, as with the sample data."""
+
+    created_at: UtcTime
+    created_by_name: str | None
+    updated_at: UtcTime
+    updated_by_name: str | None
+
+
 # Organizations
 
 
@@ -188,7 +198,7 @@ class OrganizationUpdate(Request):
     _not_null = field_validator("name")(_sent_not_null)
 
 
-class Organization(BaseModel):
+class Organization(Recorded):
     id: int
     name: str
     website: str | None
@@ -251,7 +261,7 @@ class ContactUpdate(Request):
     _not_null = field_validator("name", "status")(_sent_not_null)
 
 
-class Contact(BaseModel):
+class Contact(Recorded):
     id: int
     name: str
     email: str | None
@@ -305,7 +315,7 @@ class DealMove(Request):
     before_deal_id: Id | None = None
 
 
-class Deal(BaseModel):
+class Deal(Recorded):
     id: int
     name: str
     organization_id: int | None
@@ -360,7 +370,7 @@ class ActivityUpdate(Request):
     _not_null = field_validator("type", "description", "occurred_at", "follow_up_done")(_sent_not_null)
 
 
-class Activity(BaseModel):
+class Activity(Recorded):
     id: int
     type: str
     contact_id: int | None
@@ -386,6 +396,8 @@ class TimelineEntry(BaseModel):
     follow_up_date: date | None
     follow_up_done: bool
     about: About
+    # Who added an activity. Blank for a stage change, and for an activity nobody added.
+    added_by_name: str | None
 
 
 class Timeline(BaseModel):
@@ -446,3 +458,46 @@ class Dashboard(BaseModel):
     funnel: list[FunnelStage]
     follow_ups: FollowUps
     recent: list[TimelineEntry]
+
+
+class OrganizationMatch(BaseModel):
+    id: int
+    name: str
+    industry: str | None
+
+
+class ContactMatch(BaseModel):
+    id: int
+    name: str
+    organization_name: str | None
+
+
+class DealMatch(BaseModel):
+    id: int
+    name: str
+    organization_name: str | None
+    value: int
+    stage: Stage
+
+
+class OrganizationMatches(BaseModel):
+    total: int
+    matches: list[OrganizationMatch]
+
+
+class ContactMatches(BaseModel):
+    total: int
+    matches: list[ContactMatch]
+
+
+class DealMatches(BaseModel):
+    total: int
+    matches: list[DealMatch]
+
+
+class SearchResults(BaseModel):
+    """Up to SHOWN matches in each group, with each group's full count."""
+
+    organizations: OrganizationMatches
+    contacts: ContactMatches
+    deals: DealMatches
