@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mockApi, renderApp, user } from "../test-utils";
@@ -160,7 +160,8 @@ describe("the timeline", () => {
     expect(Math.max(...limits)).toBe(50);
   });
 
-  // Ten pages, each redrawing the whole list: about 2s here, but over the 5s default on GitHub's runner.
+  // Eleven pages, past the API's 500 cap on limit. About 0.6s here, and up to ten times that
+  // on GitHub's runner, so it keeps more than CI's 5s limit.
   it("can be read to the end however long it is", { timeout: 20_000 }, async () => {
     const total = 525;
     const routes: Record<string, TimelineReply> = {};
@@ -172,12 +173,18 @@ describe("the timeline", () => {
     }
     show(routes);
     await entryNamed("Activity 50");
-    while (screen.queryByRole("button", { name: "Show more" })) {
-      const before = screen.getAllByTestId("timeline-entry").length;
-      await user().click(screen.getByRole("button", { name: "Show more" }));
-      await waitFor(() => expect(screen.getAllByTestId("timeline-entry").length).toBeGreaterThan(before));
+    // Testing Library's queries walk the whole page, which grows slow past 500 entries,
+    // so the loop looks at the buttons and entries directly.
+    const entries = () => document.querySelectorAll('[data-testid="timeline-entry"]').length;
+    const showMore = () =>
+      [...document.querySelectorAll("button")].find((button) => button.textContent === "Show more");
+    for (let more = showMore(); more; more = showMore()) {
+      const before = entries();
+      fireEvent.click(more);
+      await waitFor(() => expect(entries()).toBeGreaterThan(before));
     }
-    expect(screen.getAllByTestId("timeline-entry")).toHaveLength(total);
+    expect(entries()).toBe(total);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
   it("keeps what's showing if Show more fails, and can try again", async () => {

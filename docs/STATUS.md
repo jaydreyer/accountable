@@ -297,3 +297,5 @@ Number 13, the network requirement against `docs/STANDARDS.md`, is settled: the 
 ## Multi-user: CI test limit
 
 The first CI run of this branch failed five tests that went over the one-second limit, although each takes well under it here: the two `DataTable` paging tests take 117ms and 211ms here, and took 1.1s and 1.2s on CI. The project owner decided the limit stays one second on this computer and is 5 seconds on CI, where GitHub sets `CI`. Both `backend/tests/conftest.py` and `frontend/vite.config.ts` read it.
+
+The second CI run passed those five, and failed "can be read to the end however long it is" in `Timeline.test.tsx`, at 21.4s against its own 20s. It had taken 16s to 18s on every earlier run, and 1.6s here, over the one-second rule. Timeline entries are now memoized with handlers that never change, so Show more draws only the new page, and the test finds the button and counts entries without Testing Library's whole-page queries. It now takes about 0.6s here.
