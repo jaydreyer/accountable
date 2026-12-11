@@ -16,6 +16,7 @@ const CALL: TimelineEntry = {
   follow_up_date: null,
   follow_up_done: false,
   about: { kind: "deal", id: 7, name: "Annual support" },
+  added_by_name: null,
 };
 
 function show(logTo?: { deal_id: number }) {

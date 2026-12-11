@@ -6,14 +6,15 @@ import path from "node:path";
 import { expect, test } from "./fixtures";
 import { ROOT, addLinkedDeal, stack } from "./helpers";
 
-// There's no sign-in, so these are what keep customer data on this computer. They go
-// through the Vite address on purpose: it's the one the browser uses, and the backend's
-// own checks can't see what Vite adds in front of it.
+// Signing in keeps the team's records private, and these keep other websites from
+// reaching them through someone's browser. They go through the Vite address on purpose:
+// it's the one the browser uses, and the backend's own checks can't see what Vite adds
+// in front of it.
 
 type Reply = { status: number; headers: http.IncomingHttpHeaders; body: Buffer };
 
 /** Sends the path exactly as written, where a browser or a URL parser would tidy it up first. */
-function send(port: number, target: string, headers: http.OutgoingHttpHeaders = {}, method = "GET") {
+function send(port: number, target: string, headers: http.OutgoingHttpHeaders = {}, method = "GET", body?: string) {
   return new Promise<Reply>((resolve, reject) => {
     const request = http.request({ host: "127.0.0.1", port, path: target, method, headers }, (reply) => {
       const chunks: Buffer[] = [];
@@ -21,9 +22,44 @@ function send(port: number, target: string, headers: http.OutgoingHttpHeaders = 
       reply.on("end", () => resolve({ status: reply.statusCode!, headers: reply.headers, body: Buffer.concat(chunks) }));
     });
     request.on("error", reject);
-    request.end();
+    request.end(body);
   });
 }
+
+const EVERY_KIND_OF_ROUTE = [
+  ["GET", "/api/me"],
+  ["GET", "/api/meta"],
+  ["GET", "/api/dashboard"],
+  ["GET", "/api/organizations"],
+  ["GET", "/api/organizations/1"],
+  ["GET", "/api/organizations/1/delete-impact"],
+  ["GET", "/api/contacts/1/timeline"],
+  ["POST", "/api/organizations"],
+  ["PATCH", "/api/contacts/1"],
+  ["DELETE", "/api/deals/1"],
+  ["POST", "/api/deals/1/move"],
+  ["POST", "/api/activities"],
+  ["PATCH", "/api/activities/1"],
+] as const;
+
+test("signed out, every API route refuses through the address the browser uses", async () => {
+  for (const [method, route] of EVERY_KIND_OF_ROUTE) {
+    for (const headers of [{}, { authorization: "Bearer not-a-token" }, { authorization: "Bearer " }]) {
+      // A body only where the route reads one, as the app sends them.
+      const body = method === "POST" || method === "PATCH" ? '{"stage": "won"}' : undefined;
+      const sent = body ? { ...headers, "content-type": "application/json", "content-length": body.length } : headers;
+      const reply = await send(stack.webPort, route, sent, method, body);
+      expect(reply.status, `${method} ${route}`).toBe(401);
+      expect(JSON.parse(reply.body.toString()), `${method} ${route}`).toEqual({
+        detail: "Sign in first.",
+      });
+    }
+  }
+});
+
+test("signed in, a request carrying a token is answered", async ({ request }) => {
+  expect((await request.get("/api/me")).status()).toBe(200);
+});
 
 const OTHER_ORIGINS = [
   "http://localhost:3000",
@@ -112,8 +148,9 @@ test("a wrong host is refused, whichever server it reaches", async () => {
 });
 
 test("the local addresses are what's accepted", async () => {
+  // Accepted, and then asked to sign in, rather than refused for the host.
   for (const host of [`localhost:${stack.webPort}`, `127.0.0.1:${stack.webPort}`]) {
-    expect((await send(stack.webPort, "/api/meta", { host })).status).toBe(200);
+    expect((await send(stack.webPort, "/api/meta", { host })).status).toBe(401);
   }
 });
 

@@ -4,7 +4,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { ROOT, runSync, start } from "./setup.mjs";
+import { ROOT, runSync, start, testSignInEnv } from "./setup.mjs";
 import { READY, stackFor } from "./test-plan.mjs";
 
 const WAIT_MS = 60_000;
@@ -28,7 +28,7 @@ for (let index = 0; index < workers; index += 1) {
   const stack = stackFor(index, process.env.ACCOUNTABLE_DB);
   mkdirSync(path.dirname(stack.database), { recursive: true });
   const env = {
-    ...process.env,
+    ...testSignInEnv(process.env, stack.apiPort),
     ACCOUNTABLE_DB: stack.database,
     ACCOUNTABLE_WEB_PORT: String(stack.webPort),
     ACCOUNTABLE_API_PORT: String(stack.apiPort),
@@ -36,7 +36,7 @@ for (let index = 0; index < workers; index += 1) {
   const apiPort = String(stack.apiPort);
   const backend = ["run", "--no-sync", "uvicorn", "accountable.main:app", "--host", "127.0.0.1", "--port", apiPort, "--log-level", "warning"];
   servers.push(
-    { url: `http://127.0.0.1:${apiPort}/api/meta`, child: start("uv", backend, { env }) },
+    { url: `http://127.0.0.1:${apiPort}/test-auth/auth/v1/.well-known/jwks.json`, child: start("uv", backend, { env }) },
     { url: `http://127.0.0.1:${stack.webPort}/`, child: start(process.execPath, [vite, "frontend", "--logLevel", "warn"], { env }) },
   );
 }

@@ -1,6 +1,8 @@
-import { expect, test as base } from "@playwright/test";
+import path from "node:path";
 
-import { stack } from "./helpers";
+import { expect, test as base, type APIRequestContext } from "@playwright/test";
+
+import { ALEX, signInThroughScreen, stack } from "./helpers";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -12,8 +14,51 @@ type Fixtures = {
 
 type WatchState = { allowed: RegExp[]; problems: string[] };
 
-export const test = base.extend<Fixtures & { watchState: WatchState }>({
-  baseURL: `http://127.0.0.1:${stack.webPort}`,
+type Options = {
+  /** Starts the test signed out, for the sign-in tests. Every other test starts signed in as Alex Rivera. */
+  signedOut: boolean;
+};
+
+type WorkerFixtures = {
+  /** Alex Rivera's session, signed in once through the screen for this worker's tests. */
+  workerSession: { file: string; token: string };
+};
+
+const APP = `http://127.0.0.1:${stack.webPort}`;
+
+export const test = base.extend<Fixtures & Options & { watchState: WatchState }, WorkerFixtures>({
+  baseURL: APP,
+  signedOut: [false, { option: true }],
+
+  workerSession: [
+    async ({ browser }, use) => {
+      // Each worker has its own servers and port, so its own browser storage.
+      const file = path.join(path.dirname(stack.database), "signed-in.json");
+      const context = await browser.newContext({ baseURL: APP });
+      const page = await context.newPage();
+      await page.goto("/");
+      const token = await signInThroughScreen(page, ALEX.email);
+      await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+      await context.storageState({ path: file });
+      await context.close();
+      await use({ file, token });
+    },
+    { scope: "worker" },
+  ],
+
+  storageState: async ({ signedOut, workerSession }, use) => {
+    await use(signedOut ? { cookies: [], origins: [] } : workerSession.file);
+  },
+
+  /** Calls the API as the signed-in person, or as nobody when signed out. */
+  request: async ({ playwright, signedOut, workerSession }, use) => {
+    const request: APIRequestContext = await playwright.request.newContext({
+      baseURL: APP,
+      extraHTTPHeaders: signedOut ? {} : { Authorization: `Bearer ${workerSession.token}` },
+    });
+    await use(request);
+    await request.dispose();
+  },
 
   watchState: async ({}, use) => {
     await use({ allowed: [], problems: [] });

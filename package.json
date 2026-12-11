@@ -11,6 +11,8 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "dev:local": "node scripts/dev.mjs --local",
+    "start": "node scripts/start.mjs",
     "test": "node scripts/test.mjs",
     "seed": "node scripts/data.mjs seed",
     "empty": "node scripts/data.mjs empty",

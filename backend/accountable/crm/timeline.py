@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import ColumnElement, CompoundSelect, Connection, func, literal, or_, select, union_all
 
+from accountable import users
 from accountable.crm.rules import STAGE_NAMES
 from accountable.crm.tables import activities, contacts, deals, stage_changes
 
@@ -12,8 +13,11 @@ DEFAULT_LIMIT = 50
 
 # Both joins are spelled out. Left to guess, SQLAlchemy can reach deals through
 # the contact's deals instead of the activity's own deal.
-activities_with_names = activities.outerjoin(contacts, activities.c.contact_id == contacts.c.id).outerjoin(
-    deals, activities.c.deal_id == deals.c.id
+adder = users.users.alias("adder")
+activities_with_names = (
+    activities.outerjoin(contacts, activities.c.contact_id == contacts.c.id)
+    .outerjoin(deals, activities.c.deal_id == deals.c.id)
+    .outerjoin(adder, activities.c.created_by == adder.c.id)
 )
 
 
@@ -33,6 +37,8 @@ def _merged(activity_scope: ColumnElement[bool], change_scope: ColumnElement[boo
             contacts.c.name.label("contact_name"),
             activities.c.deal_id.label("deal_id"),
             deals.c.name.label("deal_name"),
+            adder.c.display_name.label("adder_display_name"),
+            adder.c.email.label("adder_email"),
         )
         .select_from(activities_with_names)
         .where(activity_scope)
@@ -52,6 +58,8 @@ def _merged(activity_scope: ColumnElement[bool], change_scope: ColumnElement[boo
             literal(None).label("contact_name"),
             stage_changes.c.deal_id.label("deal_id"),
             deals.c.name.label("deal_name"),
+            literal(None).label("adder_display_name"),
+            literal(None).label("adder_email"),
         )
         .select_from(stage_changes.join(deals))
         .where(change_scope)
@@ -77,6 +85,7 @@ def _entry(row: Any) -> dict[str, Any]:
         "follow_up_date": _as_date(row.follow_up_date),
         "follow_up_done": bool(row.follow_up_done),
         "about": about,
+        "added_by_name": users.name_or_none(row.adder_display_name, row.adder_email),
     }
 
 

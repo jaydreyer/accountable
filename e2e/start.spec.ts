@@ -9,6 +9,7 @@ import {
   addLinkedDeal,
   copyEnv,
   makeCopyFolder,
+  openCopySignedIn,
   portIsOpen,
   resetToSampleData,
   runDevScript,
@@ -82,12 +83,12 @@ test.describe("a copy of the app of its own", () => {
     try {
       expect(copy.output()).toContain(`Accountable is running at ${COPY_ADDRESS}`);
 
-      await page.goto(COPY_ADDRESS);
+      await openCopySignedIn(page, COPY_ADDRESS);
       await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
       await expect(page.getByTestId("follow-up").first()).toBeVisible();
       await expect(page.getByTestId("recent-entry").first()).toBeVisible();
 
-      await page.goto(`${COPY_URL}/organizations`);
+      await openCopySignedIn(page, COPY_URL, "/organizations");
       await expect(page.locator("tbody tr").first()).toBeVisible();
       await page.goto(`${COPY_URL}/contacts`);
       await expect(page.locator("tbody tr").first()).toBeVisible();
@@ -120,7 +121,7 @@ test.describe("a copy of the app of its own", () => {
       npm_config_https_proxy: deadPort,
     });
     try {
-      await page.goto(COPY_URL);
+      await openCopySignedIn(page);
       await expect(page.getByTestId("follow-up").first()).toBeVisible();
 
       // Every request is checked by the base test. These confirm the fonts came too.
@@ -182,13 +183,15 @@ test.describe("a copy of the app of its own", () => {
     expectConsoleError(/ERR_CONNECTION_REFUSED|Failed to load resource|Failed to fetch/);
     const folder = makeCopyFolder();
     const copy = await startCopy(folder.database);
-    await page.goto(COPY_URL);
+    await openCopySignedIn(page);
     await expect(page.getByTestId("follow-up").first()).toBeVisible();
 
     await copy.stop();
 
     await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Organizations" }).click();
-    await expect(page.getByRole("alert")).toHaveText("Can't reach Accountable. Check that it's still running.");
+    await expect(page.getByRole("alert")).toHaveText(
+      "Can't reach Accountable. Check your internet connection, and that it's still running.",
+    );
     await expect(page.getByRole("heading", { level: 1, name: "Organizations" })).toBeVisible();
     folder.remove();
   });

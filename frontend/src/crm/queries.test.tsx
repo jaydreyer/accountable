@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { queryDefaults } from "../App";
-import { META, mockApi, type Call } from "../test-utils";
+import { META, mockApi, type Call, SAMPLE } from "../test-utils";
 import {
   useDashboard,
   useMoveDeal,
@@ -18,6 +18,7 @@ import {
 
 function deal(id: number, stage: Stage = "new"): Deal {
   return {
+    ...SAMPLE,
     id,
     name: `Deal ${id}`,
     organization_id: 1,
@@ -243,6 +244,7 @@ describe("ticks", () => {
       follow_up_date: "2999-01-02",
       follow_up_done: done,
       about: { kind: "deal" as const, id: 7, name: "Annual support" },
+      added_by_name: null,
     });
     return {
       pages: [

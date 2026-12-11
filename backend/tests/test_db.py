@@ -1,10 +1,13 @@
 import os
 import sqlite3
 from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 import pytest
-from sqlalchemy import func, insert, select
+from sqlalchemy import Connection, event, func, insert, select
+from sqlalchemy.dialects import postgresql
 
 from accountable import db
 from accountable.crm.tables import contacts, organizations
@@ -125,3 +128,148 @@ def test_writes_go_one_at_a_time(database):
 
 def test_the_test_run_never_points_at_real_data():
     assert not Path(os.environ["ACCOUNTABLE_DB"]).resolve().is_relative_to((db.ROOT / "data").resolve())
+
+
+# Postgres on Supabase. The tests never reach it, so these check what would be sent.
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "postgresql://postgres.abcd:secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres",
+        "postgres://postgres.abcd:secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres",
+    ],
+)
+def test_database_url_is_reached_with_psycopg(monkeypatch, given):
+    monkeypatch.setenv("DATABASE_URL", given)
+    url = db.database_url()
+    assert url is not None
+    assert url.drivername == "postgresql+psycopg"
+    assert (url.host, url.port, url.database, url.password) == (
+        "aws-0-us-east-1.pooler.supabase.com",
+        5432,
+        "postgres",
+        "secret",
+    )
+    assert db.on_postgres()
+
+
+def test_the_description_names_host_and_database_but_never_the_password(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://postgres.abcd:s3cret-pw@db.example.supabase.com:5432/postgres")
+    described = db.description()
+    assert described == "the database postgres on db.example.supabase.com"
+    assert "s3cret" not in described
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_sqlite_is_used_without_database_url(database, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("DATABASE_URL", value)
+    assert db.database_url() is None
+    assert not db.on_postgres()
+    assert db.description() == str(database)
+    assert db.engine().dialect.name == "sqlite"
+
+
+def test_the_engine_uses_postgres_when_database_url_is_set(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://someone:pw@db.example/postgres")
+    db.dispose()
+    try:
+        assert db.engine().dialect.name == "postgresql"
+        assert db.engine().dialect.driver == "psycopg"
+    finally:
+        db.dispose()
+
+
+def compiled(statement) -> str:
+    return str(statement.compile(dialect=postgresql.dialect()))
+
+
+def test_row_level_security_names_each_table_on_postgres():
+    assert compiled(db.row_level_security("deals")) == 'ALTER TABLE "deals" ENABLE ROW LEVEL SECURITY'
+
+
+class Recorder:
+    """A connection that only notes what it's asked to run."""
+
+    def __init__(self, dialect_name: str):
+        self.dialect = type("Dialect", (), {"name": dialect_name})()
+        self.sent: list[str] = []
+
+    def execute(self, statement):
+        self.sent.append(compiled(statement))
+
+
+def test_row_level_security_goes_on_every_table_named_on_postgres():
+    connection = Recorder("postgresql")
+    db.enable_row_level_security(cast(Connection, connection), ["users", "deals"])
+    assert connection.sent == [
+        'ALTER TABLE "users" ENABLE ROW LEVEL SECURITY',
+        'ALTER TABLE "deals" ENABLE ROW LEVEL SECURITY',
+    ]
+
+
+def test_row_level_security_does_nothing_on_sqlite():
+    connection = Recorder("sqlite")
+    db.enable_row_level_security(cast(Connection, connection), ["users", "deals"])
+    assert connection.sent == []
+
+
+def test_every_write_on_postgres_first_takes_the_advisory_lock(monkeypatch):
+    connection = Recorder("postgresql")
+
+    class Engine:
+        @contextmanager
+        def begin(self):
+            yield connection
+
+    monkeypatch.setattr(db, "engine", lambda: Engine())
+    with db.writing():
+        pass
+    assert len(connection.sent) == 1
+    assert connection.sent[0].startswith("SELECT pg_advisory_xact_lock(")
+    assert list(db.write_lock().compile(dialect=postgresql.dialect()).params.values()) == [db.WRITE_LOCK_ID]
+
+
+def test_writes_on_sqlite_take_no_advisory_lock(database):
+    sent: list[str] = []
+    event.listen(db.engine(), "before_cursor_execute", lambda _c, _cur, statement, *_a: sent.append(statement))
+    with db.writing() as conn:
+        conn.execute(insert(organizations).values(name="Filled"))
+    assert not [statement for statement in sent if "advisory" in statement]
+
+
+def test_a_new_postgres_database_is_migrated_and_filled_in_one_transaction(monkeypatch):
+    """Without a real Postgres, this checks the order of what's done on one connection."""
+    steps: list[str] = []
+    connection = Recorder("postgresql")
+
+    class Engine:
+        @contextmanager
+        def begin(self):
+            steps.append("begin")
+            yield connection
+            steps.append("commit")
+
+    class Inspector:
+        def __init__(self, found: bool):
+            self.found = found
+
+        def has_table(self, name):
+            steps.append(f"has {name}")
+            return self.found
+
+    for found, filled in ((False, True), (True, False)):
+        steps.clear()
+        monkeypatch.setenv("DATABASE_URL", "postgresql://someone:pw@db.example/postgres")
+        monkeypatch.setattr(db, "engine", lambda: Engine())
+        monkeypatch.setattr(db, "inspect", lambda _conn, found=found: Inspector(found))
+        monkeypatch.setattr(db, "_migrate", lambda _conn: steps.append("migrate"))
+
+        assert db.prepare_database(lambda _conn: steps.append("fill")) is filled
+
+        expected = ["begin", "has alembic_version", "migrate", *(["fill"] if filled else []), "commit"]
+        assert steps == expected
+        assert connection.sent[-1].startswith("SELECT pg_advisory_xact_lock")

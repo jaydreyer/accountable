@@ -15,6 +15,7 @@ function activity(id: number, extra: Partial<TimelineEntry> = {}): TimelineEntry
     follow_up_date: null,
     follow_up_done: false,
     about: { kind: "deal", id: 7, name: "Annual support" },
+    added_by_name: null,
     ...extra,
   };
 }
@@ -28,6 +29,7 @@ const STAGE_CHANGE: TimelineEntry = {
   follow_up_date: null,
   follow_up_done: false,
   about: { kind: "deal", id: 7, name: "Annual support" },
+  added_by_name: null,
 };
 
 function entriesFrom(first: number, count: number): TimelineEntry[] {
@@ -98,6 +100,25 @@ describe("an entry", () => {
     const entry = within(await entryNamed("Moved from Proposal to Negotiation"));
     expect(entry.getByText("Stage change")).toBeTruthy();
     expect(entry.queryByRole("button")).toBeNull();
+  });
+
+  it("shows who added an activity (A4)", async () => {
+    show({ [FIRST_PAGE]: reply([activity(1, { added_by_name: "Alex Rivera" })]) });
+    const entry = within(await entryNamed("Activity 1"));
+    expect(entry.getByText("Added by Alex Rivera")).toBeTruthy();
+  });
+
+  it("shows Sample data for an activity nobody added (U13)", async () => {
+    show({ [FIRST_PAGE]: reply([activity(1)]) });
+    const entry = within(await entryNamed("Activity 1"));
+    expect(entry.getByText("Sample data")).toBeTruthy();
+  });
+
+  it("names nobody on a stage change", async () => {
+    show({ [FIRST_PAGE]: reply([STAGE_CHANGE]) });
+    const entry = within(await entryNamed("Moved from Proposal to Negotiation"));
+    expect(entry.queryByText("Sample data")).toBeNull();
+    expect(entry.queryByText(/Added by/)).toBeNull();
   });
 });
 

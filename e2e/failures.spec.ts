@@ -409,7 +409,7 @@ test.describe("a record deleted while it's still on screen", () => {
     await page.getByRole("button", { name: "Add contact" }).first().click();
     const form = page.getByRole("dialog");
     await form.getByLabel("Name").fill("New person");
-    await form.getByRole("combobox", { name: "Organization" }).click();
+    await form.getByRole("combobox", { name: "Organization", exact: true }).click();
     await page.getByRole("option", { name: "Short lived" }).click();
     await request.delete(`/api/organizations/${organization.id}`);
     await form.getByRole("button", { name: "Save contact" }).click();

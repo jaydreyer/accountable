@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import TODAY
+from conftest import JORDAN, TODAY, signed_in_as
 
 ORGS = "/api/organizations"
 CONTACTS = "/api/contacts"
@@ -608,3 +608,73 @@ def test_a_deleted_records_id_is_never_used_again(api, make):
         first = api.post(route, json=body).json()["id"]
         assert api.delete(f"{route}/{first}").status_code == 204
         assert api.post(route, json=body).json()["id"] > first, route
+
+
+# Who added it and who last changed it (U11, U12, U13)
+
+PEOPLE_FIELDS = ("created_at", "created_by_name", "updated_at", "updated_by_name")
+
+
+def added_records(api, linked) -> dict[str, str]:
+    organization, contact = linked
+    added_deal = api.post(DEALS, json=new_deal(organization, contact)).json()["id"]
+    return {
+        "organizations": f"{ORGS}/{api.post(ORGS, json={'name': 'Acme'}).json()['id']}",
+        "contacts": f"{CONTACTS}/{api.post(CONTACTS, json={'name': 'Sam', 'organization_id': organization}).json()['id']}",
+        "deals": f"{DEALS}/{added_deal}",
+        "activities": f"{ACTIVITIES}/{api.post(ACTIVITIES, json={'deal_id': added_deal, 'description': 'Called'}).json()['id']}",
+    }
+
+
+def test_adding_records_the_signed_in_person_as_adder_and_changer(api, linked):
+    for kind, path in added_records(api, linked).items():
+        reply = api.get(path).json() if kind != "activities" else api.patch(path, json={}).json()
+        assert reply["created_by_name"] == "Alex Rivera", kind
+        assert reply["updated_by_name"] == "Alex Rivera", kind
+        assert all(field in reply for field in PEOPLE_FIELDS), kind
+        if kind != "activities":
+            # So the record page can tell it hasn't changed since it was added.
+            assert reply["updated_at"] == reply["created_at"], kind
+
+
+@pytest.mark.parametrize(
+    "kind, change",
+    [
+        ("organizations", {"industry": "Retail"}),
+        ("contacts", {"job_title": "Buyer"}),
+        ("deals", {"value": 5}),
+        ("activities", {"follow_up_done": True}),
+    ],
+)
+def test_editing_changes_only_who_last_changed_it(api, linked, kind, change):
+    path = added_records(api, linked)[kind]
+    reply = api.patch(path, json=change, headers=signed_in_as(JORDAN)).json()
+    assert reply["created_by_name"] == "Alex Rivera"
+    assert reply["updated_by_name"] == "jordan@accountable.test"
+    assert reply["updated_at"] > reply["created_at"]
+
+
+def test_sample_records_have_no_one_recorded(api, make):
+    organization = make.organization()
+    contact = make.contact(organization_id=organization)
+    deal = make.deal(organization_id=organization, main_contact_id=contact)
+    activity = make.activity(deal_id=deal)
+    for path in (f"{ORGS}/{organization}", f"{CONTACTS}/{contact}", f"{DEALS}/{deal}"):
+        reply = api.get(path).json()
+        assert (reply["created_by_name"], reply["updated_by_name"]) == (None, None), path
+        assert reply["created_at"].endswith("Z") and reply["updated_at"].endswith("Z")
+    assert api.patch(f"{ACTIVITIES}/{activity}", json={}).json()["created_by_name"] is None
+
+
+@pytest.mark.parametrize("path", [ORGS, CONTACTS, DEALS])
+def test_lists_carry_who_added_each_row(api, linked, path):
+    added_records(api, linked)
+    rows = api.get(path).json()
+    assert {row["created_by_name"] for row in rows} >= {"Alex Rivera"}
+    assert all(field in row for row in rows for field in PEOPLE_FIELDS)
+
+
+def test_a_removed_person_keeps_their_name_on_what_they_added(api, linked):
+    path = added_records(api, linked)["organizations"]
+    # Removed in Supabase: they can't sign in, but their row stays.
+    assert api.get(path, headers=signed_in_as(JORDAN)).json()["created_by_name"] == "Alex Rivera"

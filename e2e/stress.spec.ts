@@ -15,19 +15,37 @@ function median(readings: number[]) {
   return [...readings].sort((a, b) => a - b)[Math.floor(readings.length / 2)];
 }
 
-test("the dashboard's data arrives in under 200ms", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByTestId("revenue-this-month")).toBeVisible();
-  const readings = await page.evaluate(async () => {
+/** Five readings of how long a reply takes to arrive in the page, signed in as the app is. */
+function replyTimes(page: Page, path: string) {
+  return page.evaluate(async (path) => {
+    const key = Object.keys(localStorage).find((name) => /^sb-.*-auth-token$/.test(name))!;
+    const headers = { Authorization: `Bearer ${JSON.parse(localStorage.getItem(key)!).access_token}` };
     const times: number[] = [];
     for (let reading = 0; reading < 5; reading += 1) {
       const start = performance.now();
-      await (await fetch("/api/dashboard")).json();
+      const reply = await fetch(path, { headers });
+      if (!reply.ok) throw new Error(`${path} answered ${reply.status}`);
+      await reply.json();
       times.push(performance.now() - start);
     }
     return times;
-  });
+  }, path);
+}
+
+test("the dashboard's data arrives in under 200ms", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("revenue-this-month")).toBeVisible();
+  const readings = await replyTimes(page, "/api/dashboard");
   console.log(`Dashboard data: ${median(readings).toFixed(1)}ms`);
+  expect(median(readings)).toBeLessThan(200);
+});
+
+test("the top-bar search's reply arrives in under 200ms", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("revenue-this-month")).toBeVisible();
+  // One letter matches the most names, so it's the slowest search.
+  const readings = await replyTimes(page, "/api/search?q=a");
+  console.log(`Search reply: ${median(readings).toFixed(1)}ms`);
   expect(median(readings)).toBeLessThan(200);
 });
 

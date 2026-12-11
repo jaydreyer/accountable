@@ -150,7 +150,6 @@ From a walk through the running app with the sample data, in both modes, at 1440
 - **Email and phone as links:** contact emails and phone numbers are plain text in the table and on the record page. They could open the mail app or dial.
 - **Cut-off emails:** the Contacts table cuts most email addresses off at 1440px wide, so the column could be wider.
 - **All follow-ups in one place:** the dashboard lists 6 overdue and 10 upcoming in a small scrolling panel, and there's no page that lists them all.
-- **Search everything:** a search box in the top bar that finds organizations, contacts and deals at once.
 - **Fix a late deal in one step:** a late deal's close date can only be moved through the full Edit form. A quick "move close date" on the deal page or its card would help.
 - **Won and Lost keep growing:** the Pipeline's Won column already holds 32 deals from all time. Showing this quarter by default, with a way to see older ones, would keep it short.
 - **Find a card on the Pipeline:** there's no search or filter on the board, such as by organization.
@@ -159,7 +158,28 @@ From a walk through the running app with the sample data, in both modes, at 1440
 
 ## Running Accountable
 
-This runs on your own computer, and nothing you enter leaves it.
+`npm run dev` and `npm start` use the team's data on Supabase. `npm run dev:local` runs everything on your own computer instead, with the local file `data/accountable.db`, and nothing you enter leaves it.
+
+### Set up Supabase, once
+
+1. In a Supabase project, open **Connect** and copy the **Session pooler** connection string, with the database password filled in. It works from networks that only have IPv4, such as Render's.
+2. Copy `.env.example` to `.env` and fill in its three settings: `DATABASE_URL` is that connection string, `SUPABASE_URL` is the project URL, and `SUPABASE_PUBLISHABLE_KEY` is the project's publishable key. `.env` is never committed.
+3. In Authentication's sign-in settings, turn off new sign-ups, so only the people you add can sign in.
+4. Add each person in Authentication's Users list, with an email and a password. A person's name shows from `display_name` in their user metadata, or their email if that's blank.
+
+The first start creates the tables in Supabase, and `npm run seed` fills them with the sample data.
+
+### Without Supabase
+
+`npm run dev:local` needs no `.env`. Sign in as one of the made-up people in `e2e/people.json`, with the password written there. `npm run seed -- --local` and `npm run empty -- --local` work on the local file.
+
+### Like Render does
+
+`npm start` builds the frontend and runs it and the API as one server at <http://localhost:8765>, against Supabase, the way Render runs it.
+
+### Render
+
+`render.yaml` describes one free web service. In Render, create a Blueprint from this repository, and Render asks for the three settings in `.env`. It deploys `main` once CI passes. A free service sleeps when nobody's used it for a while, so the first visit after that takes about a minute.
 
 ### Install two things, once
 
@@ -201,7 +221,7 @@ Both tell you what will be lost and only go ahead if you type `yes`. Both are sa
 
 ### Back up your data
 
-Everything lives in one file, `data/accountable.db`. Copy that file somewhere safe to back it up. There's no undo, and nothing is backed up for you, so if the file is lost or this folder is deleted, your records go with it.
+On Supabase, the team's data is in its Postgres database: check which backups your Supabase plan includes. Under `npm run dev:local`, everything lives in one file, `data/accountable.db`. Copy that file somewhere safe to back it up. There's no undo, and nothing backs that file up for you, so if it's lost or this folder is deleted, its records go with it.
 
 ### Not yet proven
 
@@ -228,4 +248,20 @@ On the `multi-user` branch, `docs/spec.md` became a short summary of the whole p
 
 ## Multi-user: design
 
-On the `multi-user` branch, the spec now describes Accountable as it will be once sign-in, search and the user menu are merged. Two area files are new, `docs/specs/sign-in.md` and `docs/specs/search.md`, and the others gained Supabase, Render, who added each record, the System theme and the local and test sign-in. Nothing is built yet.
+On the `multi-user` branch, the spec now describes Accountable as it will be once sign-in, search and the user menu are merged. Two area files are new, `docs/specs/sign-in.md` and `docs/specs/search.md`, and the others gained Supabase, Render, who added each record, the System theme and the local and test sign-in.
+
+## Multi-user: build
+
+Built on the `multi-user` branch, following `docs/changes/multi-user/plan.md`. All three phases are built, and `npm run check` passes with 1,879 tests as of 2026-12-10. Not yet done: ui-check against `npm run dev:local`, the full check by hand from `quality.md`, and the project owner's run of `npm start` against Supabase.
+
+- **Phase 1, sign-in and the database:** the backend reads Postgres on Supabase when `DATABASE_URL` is set, and the local SQLite file otherwise. Migrations take a Postgres advisory lock, and `0003` adds `users` plus `created_by` and `updated_by` on organizations, contacts, deals and activities, with row-level security on every table. Every API route checks the Supabase token against Supabase's published keys and answers 401 "Sign in first." without one. The sign-in screen signs in through Supabase Auth, and every record page and timeline says who added it, with "Sample data" for the records nobody added. The tests and `npm run dev:local` use a stand-in for Supabase Auth inside the backend, with the made-up people in `e2e/people.json`, so they never reach Supabase. `render.yaml` describes the Render service.
+- **Phase 2, search:** the top bar's search box finds organizations, contacts and deals by any part of their name. At the Q1 limits its reply arrives in about 4ms.
+- **Phase 3, the user menu:** the round button with your initials opens a menu with your name and email, the Light, Dark and System themes, and Sign out. The Dark mode button is gone.
+
+Three things in the build differ from the plan's wording, and may want a line in the spec:
+
+- The route dependency that writes the `users` row is `users.signed_in`, not `auth.signed_in`, because `auth.py` checks tokens and must not import `users.py`.
+- A new record's `updated_at` is set to its `created_at` exactly, so "Last changed by" shows only once the record has really changed.
+- The stand-in keeps a refresh token good until the session ends, unlike Supabase, because the end-to-end tests share one session across pages.
+
+The backend fetches Supabase's keys directly, past any proxy, when they're on this computer, as the stand-in's are. That keeps `dev:local` working with every proxy pointed at a dead port.

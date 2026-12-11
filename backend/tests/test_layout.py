@@ -33,6 +33,18 @@ def test_there_is_no_raw_sql():
         assert not re.search(r"""CheckConstraint\(\s*['"]""", text), path
 
 
+def test_the_one_sql_statement_is_row_level_security_in_db():
+    """Agreed with the project owner: SQLAlchemy has no construct for it."""
+    for path in sources():
+        found = re.findall(r"\bDDL\(", path.read_text())
+        assert len(found) == (1 if path.name == "db.py" else 0), path
+
+
+def test_auth_and_users_never_import_crm():
+    for name in ("auth.py", "users.py"):
+        assert "crm" not in (PACKAGE / name).read_text(), name
+
+
 def test_sqlite_specific_code_stays_in_db():
     for path in sources():
         if path.name != "db.py":

@@ -1,0 +1,30 @@
+# Accountable on Render: one free web service that serves the built frontend and the API.
+# The owner creates it once from this Blueprint, and Render asks for the three settings
+# marked sync: false. Render's Python runtime includes node, npm and, because of uv.lock, uv.
+services:
+  - type: web
+    name: accountable
+    runtime: python
+    plan: free
+    branch: main
+    # Deploy only once CI has passed on main.
+    autoDeployTrigger: checksPass
+    buildCommand: npm ci && uv sync --frozen --no-dev && node node_modules/vite/bin/vite.js build frontend
+    startCommand: uv run --no-sync uvicorn accountable.main:app --host 0.0.0.0 --port $PORT
+    # The page itself, since every API route needs someone signed in.
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      # Render's default is newer than pyproject.toml allows.
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: NODE_VERSION
+        value: "24"
+      # Dates such as "today" and "this month" are the team's, in Chicago.
+      - key: TZ
+        value: America/Chicago

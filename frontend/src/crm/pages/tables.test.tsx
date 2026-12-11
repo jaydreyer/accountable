@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryDefaults } from "../../App";
-import { META, mockApi, user } from "../../test-utils";
+import { META, mockApi, user, SAMPLE } from "../../test-utils";
 import type { ContactRow, Deal, OrganizationRow } from "../queries";
 import { Contacts } from "./Contacts";
 import { Deals } from "./Deals";
@@ -16,6 +16,7 @@ const FAILED = { status: 500, body: { detail: "Something went wrong." } };
 
 const ORGANIZATIONS: OrganizationRow[] = [
   {
+    ...SAMPLE,
     id: 1,
     name: "Harbor & Pine",
     website: "https://harborpine.example",
@@ -27,6 +28,7 @@ const ORGANIZATIONS: OrganizationRow[] = [
     last_activity: "2026-11-20",
   },
   {
+    ...SAMPLE,
     id: 2,
     name: "Alder Works",
     website: null,
@@ -41,6 +43,7 @@ const ORGANIZATIONS: OrganizationRow[] = [
 
 const CONTACTS: ContactRow[] = [
   {
+    ...SAMPLE,
     id: 11,
     name: "Sam Carter",
     email: "sam@harborpine.example",
@@ -52,6 +55,7 @@ const CONTACTS: ContactRow[] = [
     last_activity: "2026-11-20",
   },
   {
+    ...SAMPLE,
     id: 12,
     name: "Ana Lopez",
     email: null,
@@ -63,6 +67,7 @@ const CONTACTS: ContactRow[] = [
     last_activity: null,
   },
   {
+    ...SAMPLE,
     id: 13,
     name: "Ben Okafor",
     email: "ben@alder.example",
@@ -77,6 +82,7 @@ const CONTACTS: ContactRow[] = [
 
 function deal(id: number, extra: Partial<Deal>): Deal {
   return {
+    ...SAMPLE,
     id,
     name: `Deal ${id}`,
     organization_id: 1,

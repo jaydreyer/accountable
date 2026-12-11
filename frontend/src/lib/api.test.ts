@@ -2,6 +2,7 @@ import { QueryClient, onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { queryDefaults } from "../App";
+import { TEST_TOKEN, fakeAuth } from "../test-session";
 import { ApiError, CONNECTION_MESSAGE, api, isConnectionLost, onReconnect } from "./api";
 
 function reply(status: number, body?: unknown, contentType = "application/json") {
@@ -38,8 +39,40 @@ describe("api", () => {
     vi.stubGlobal("fetch", fetchMock);
     await api("/organizations", { method: "POST", body: { name: "Acme" } });
     const init = fetchMock.mock.calls[0][1];
-    expect(init.headers).toEqual({ "Content-Type": "application/json" });
+    expect(init.headers).toEqual({ "Content-Type": "application/json", Authorization: `Bearer ${TEST_TOKEN}` });
     expect(init.body).toBe('{"name":"Acme"}');
+  });
+
+  it("sends the access token with every request", async () => {
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => reply(200, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    await api("/meta");
+    await api("/deals/1", { method: "DELETE" });
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init.headers).toEqual({ Authorization: `Bearer ${TEST_TOKEN}` });
+    }
+  });
+
+  it("signs this browser out when the backend refuses the token", async () => {
+    vi.stubGlobal("fetch", async () => reply(401, { detail: "Sign in first." }));
+    const error = await failure();
+    expect(error.message).toBe("Sign in first.");
+    expect(fakeAuth.signOuts).toEqual([{ scope: "local" }]);
+    expect(fakeAuth.session).toBeNull();
+  });
+
+  it("sends no token once signed out", async () => {
+    fakeAuth.session = null;
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => reply(200, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    await api("/meta");
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({});
+  });
+
+  it("says to check the internet connection and that Accountable is running", () => {
+    expect(CONNECTION_MESSAGE).toBe(
+      "Can't reach Accountable. Check your internet connection, and that it's still running.",
+    );
   });
 
   it("turns a 422 into messages per field", async () => {

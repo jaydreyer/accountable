@@ -64,19 +64,22 @@ def top_position(conn: Connection, stage: str) -> int:
     return 0 if lowest is None else lowest - 1
 
 
-def _make_customer(conn: Connection, contact_id: int | None) -> str | None:
-    """Returns the contact's name if this made them a customer."""
+def _make_customer(conn: Connection, contact_id: int | None, by: str | None) -> str | None:
+    """Returns the contact's name if this made them a customer. Whoever won the deal changed the contact."""
     if contact_id is None:
         return None
     contact = conn.execute(select(contacts).where(contacts.c.id == contact_id)).one_or_none()
     if contact is None or contact.status == "customer":
         return None
-    conn.execute(update(contacts).where(contacts.c.id == contact_id).values(status="customer"))
+    conn.execute(update(contacts).where(contacts.c.id == contact_id).values(status="customer", updated_by=by))
     return contact.name
 
 
 def add_deal(conn: Connection, values: dict[str, Any], *, today: date, now: datetime) -> int:
-    """Adds a deal at the top of its column. Nothing moved, so no stage change is recorded."""
+    """Adds a deal at the top of its column. Nothing moved, so no stage change is recorded.
+
+    The person adding it, if anyone, is in the values as created_by.
+    """
     stage = values["stage"]
     row = dict(values)
     if row.get("probability") is None:
@@ -86,9 +89,10 @@ def add_deal(conn: Connection, values: dict[str, Any], *, today: date, now: date
     row["position"] = top_position(conn, stage)
     row["created_at"] = now
     row["updated_at"] = now
+    row["updated_by"] = row.get("created_by")
     deal_id = conn.execute(insert(deals).values(**row).returning(deals.c.id)).scalar_one()
     if stage == "won":
-        _make_customer(conn, row.get("main_contact_id"))
+        _make_customer(conn, row.get("main_contact_id"), row.get("created_by"))
     return deal_id
 
 
@@ -102,10 +106,13 @@ def change_stage(
     probability: int | None = None,
     close_date: date | None = None,
     to_top: bool = True,
+    by: str | None = None,
 ) -> StageResult:
     """The one way a deal changes stage, however that's asked for.
 
     A probability or close date passed in is what this request gave, and is kept.
+    The person who moved it, if anyone, is recorded as the last to change the deal,
+    and the main contact too if winning makes them a customer.
     The caller's transaction covers all of it, so a failure leaves nothing done.
     """
     deal = conn.execute(select(deals).where(deals.c.id == deal_id)).one()
@@ -126,6 +133,7 @@ def change_stage(
         "stage": new_stage,
         "probability": USUAL_PROBABILITY[new_stage] if probability is None else probability,
         "updated_at": now,
+        "updated_by": by,
     }
     result = StageResult(changed=True)
     if new_stage in CLOSED_STAGES:
@@ -139,7 +147,7 @@ def change_stage(
     conn.execute(update(deals).where(deals.c.id == deal_id).values(**values))
 
     if new_stage == "won":
-        result.new_customer = _make_customer(conn, deal.main_contact_id)
+        result.new_customer = _make_customer(conn, deal.main_contact_id, by)
     return result
 
 

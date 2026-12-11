@@ -67,3 +67,13 @@ def test_a_timeline_on_a_busy_organization_is_quick(full):
     elapsed = median_ms(full, f"/api/organizations/{organization}/timeline")
     print(f"timeline: {elapsed:.1f}ms")
     assert elapsed < LIST_LIMIT_MS
+
+
+SEARCH_LIMIT_MS = 200
+
+
+@pytest.mark.parametrize("text", ["a", "harbor", "zzz-nothing"])
+def test_the_top_bar_search_is_quick(full, text):
+    elapsed = median_ms(full, f"/api/search?q={text}")
+    print(f"search {text}: {elapsed:.1f}ms")
+    assert elapsed < SEARCH_LIMIT_MS

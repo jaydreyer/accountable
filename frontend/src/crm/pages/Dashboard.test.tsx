@@ -81,6 +81,7 @@ const FIGURES: Figures = {
       follow_up_date: null,
       follow_up_done: false,
       about: { kind: "deal", id: 5, name: "Annual support" },
+      added_by_name: null,
     },
     {
       kind: "activity",
@@ -91,6 +92,7 @@ const FIGURES: Figures = {
       follow_up_date: null,
       follow_up_done: false,
       about: { kind: "contact", id: 11, name: "Sam Carter" },
+      added_by_name: null,
     },
   ],
 };

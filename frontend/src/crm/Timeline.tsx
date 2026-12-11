@@ -55,6 +55,11 @@ function FollowUp({ entry, today }: { entry: TimelineEntry; today: string }) {
   );
 }
 
+/** Who added an activity (A4, U13). */
+function addedBy(entry: Pick<TimelineEntry, "added_by_name">) {
+  return entry.added_by_name ? `Added by ${entry.added_by_name}` : "Sample data";
+}
+
 type EntryProps = { entry: TimelineEntry; today: string; onEdit: () => void; onDelete: () => void };
 
 function Entry({ entry, today, onEdit, onDelete }: EntryProps) {
@@ -70,6 +75,7 @@ function Entry({ entry, today, onEdit, onDelete }: EntryProps) {
           <Link to={aboutPath(entry.about)} className="link">
             {entry.about.name}
           </Link>
+          {entry.kind === "activity" && <span>{addedBy(entry)}</span>}
         </p>
         <FollowUp entry={entry} today={today} />
       </div>

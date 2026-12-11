@@ -9,6 +9,7 @@ from accountable import db
 from accountable.crm import schemas
 from accountable.crm.routers import dashboard
 from accountable.main import app
+from conftest import signed_in_as
 
 LOCAL = "http://localhost"
 TOO_BIG = schemas.MAX_ID + 1
@@ -31,12 +32,33 @@ def with_id(path: str, value: object) -> str:
 @pytest.fixture
 def client(api) -> TestClient:
     """Answers the way the real server does, so a crash shows up as a 500 reply."""
-    return TestClient(app, base_url=LOCAL, raise_server_exceptions=False)
+    return TestClient(app, base_url=LOCAL, raise_server_exceptions=False, headers=signed_in_as())
 
 
 def test_the_routes_were_found():
     assert ("POST", "/api/deals/{deal_id}/move") in ROUTES
+    assert ("GET", "/api/me") in ROUTES
     assert len(RECORD_ROUTES) > 15
+    assert all(path.startswith("/api/") for _method, path in ROUTES)
+
+
+@pytest.mark.parametrize("method, path", ROUTES)
+def test_every_route_refuses_a_request_with_no_token(signed_out, method, path):
+    target = with_id(path, 1) if "{" in path else path
+    reply = signed_out.request(method, target, json={}, headers={"content-type": "application/json"})
+    assert reply.status_code == 401
+    assert reply.json() == {"detail": "Sign in first."}
+
+
+@pytest.mark.parametrize("method, path", ROUTES)
+def test_every_route_works_signed_in(client, make, method, path):
+    organization = make.organization()
+    contact = make.contact(organization_id=organization)
+    deal = make.deal(organization_id=organization, main_contact_id=contact)
+    make.activity(deal_id=deal)
+    target = with_id(path, 1) if "{" in path else path
+    reply = client.request(method, target, json={"stage": "won", "description": "Called"})
+    assert reply.status_code in (200, 201, 204, 422), reply.text
 
 
 @pytest.mark.parametrize("method, path", RECORD_ROUTES)
@@ -85,7 +107,7 @@ def test_no_route_agrees_to_a_cross_origin_request(client, method, path):
 @pytest.mark.parametrize("method, path", ROUTES)
 def test_a_wrong_host_is_refused_everywhere(api, method, path):
     target = with_id(path, 1) if "{" in path else path
-    reply = TestClient(app, base_url="http://evil.example").request(
+    reply = TestClient(app, base_url="http://evil.example", headers=signed_in_as()).request(
         method, target, json={}, headers={"content-type": "application/json"}
     )
     assert reply.status_code == 400

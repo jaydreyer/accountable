@@ -6,10 +6,20 @@ const webPort = Number(process.env.ACCOUNTABLE_WEB_PORT ?? 5173);
 const apiPort = Number(process.env.ACCOUNTABLE_API_PORT ?? 8765);
 // The tests set their own cache so they can't disturb a running copy.
 const cacheDir = process.env.ACCOUNTABLE_VITE_CACHE ?? "node_modules/.vite";
+// With the test sign-in on, the browser signs in with the backend's stand-in at
+// /test-auth on whatever address it opened the app at. Otherwise it uses Supabase.
+// The publishable key is meant to be public. DATABASE_URL never reaches the browser.
+const testSignIn = Boolean(process.env.ACCOUNTABLE_TEST_SIGN_IN);
+const supabaseUrl = testSignIn ? "/test-auth" : (process.env.SUPABASE_URL ?? "");
+const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY ?? "";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   cacheDir,
+  define: {
+    "import.meta.env.SUPABASE_URL": JSON.stringify(supabaseUrl),
+    "import.meta.env.SUPABASE_PUBLISHABLE_KEY": JSON.stringify(supabaseKey),
+  },
   server: {
     host: "127.0.0.1",
     port: webPort,
@@ -19,7 +29,7 @@ export default defineConfig({
     // the whole repo, database included.
     cors: false,
     fs: { allow: [".", "../node_modules", cacheDir] },
-    proxy: { "/api": `http://127.0.0.1:${apiPort}` },
+    proxy: { "/api": `http://127.0.0.1:${apiPort}`, "/test-auth": `http://127.0.0.1:${apiPort}` },
   },
   // Listed up front, or Vite finds them during a first visit and reloads the page.
   optimizeDeps: {
@@ -41,6 +51,7 @@ export default defineConfig({
       "date-fns",
       "sonner",
       "lucide-react",
+      "@supabase/supabase-js",
     ],
   },
   test: {
@@ -48,12 +59,20 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}", "../scripts/*.test.mjs"],
     setupFiles: ["src/test-setup.ts"],
     restoreMocks: true,
+    // CI runs on a much slower machine, so every test must take under a second here.
+    testTimeout: 1000,
     // A leftover .only would skip the rest of its file and still pass.
     allowOnly: false,
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test-setup.ts", "src/test-utils.tsx"],
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/test-setup.ts",
+        "src/test-utils.tsx",
+        "src/test-session.ts",
+        "src/env.d.ts",
+      ],
       reporter: [["text", { skipFull: true }]],
       thresholds: { lines: 80, statements: 80, functions: 80, branches: 80 },
     },

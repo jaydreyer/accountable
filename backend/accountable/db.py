@@ -1,4 +1,8 @@
-"""How the database is stored. SQLite-specific code stays in this file."""
+"""How the database is stored. SQLite- and Postgres-specific code stays in this file.
+
+With DATABASE_URL set, the data is in Postgres on Supabase. Without it, it's in a
+SQLite file, data/accountable.db unless ACCOUNTABLE_DB names another.
+"""
 
 import os
 import sqlite3
@@ -11,7 +15,20 @@ from typing import TypedDict
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import URL, Connection, Engine, MetaData, create_engine, event
+from sqlalchemy import (
+    DDL,
+    URL,
+    Connection,
+    Engine,
+    MetaData,
+    Select,
+    create_engine,
+    event,
+    func,
+    inspect,
+    make_url,
+    select,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PATH = ROOT / "data" / "accountable.db"
@@ -38,6 +55,10 @@ TABLE_OPTIONS: TableOptions = {"sqlite_autoincrement": True}
 # FastAPI runs requests on separate threads, and renumbering a column reads it
 # before writing it, so all writes go one at a time.
 _write_lock = threading.Lock()
+
+# On Postgres, writes from every server, such as Render and someone's npm start,
+# also go one at a time. Any fixed number names the lock: this one spells "acct".
+WRITE_LOCK_ID = 0x61636374
 _engine: Engine | None = None
 
 
@@ -54,6 +75,26 @@ def database_path() -> Path:
     return Path(os.environ.get("ACCOUNTABLE_DB") or DEFAULT_PATH).resolve()
 
 
+def database_url() -> URL | None:
+    """The Postgres database in DATABASE_URL, reached with psycopg, or None for the SQLite file."""
+    given = os.environ.get("DATABASE_URL", "").strip()
+    if not given:
+        return None
+    return make_url(given).set(drivername="postgresql+psycopg")
+
+
+def description() -> str:
+    """Names the database by its host and database name, never its password."""
+    url = database_url()
+    if url is None:
+        return str(database_path())
+    return f"the database {url.database} on {url.host}"
+
+
+def on_postgres() -> bool:
+    return database_url() is not None
+
+
 def _make_engine(path: Path, *, foreign_keys: bool = True, **connect_args: object) -> Engine:
     made = create_engine(URL.create("sqlite", database=str(path)), connect_args={"timeout": 30, **connect_args})
 
@@ -67,7 +108,9 @@ def _make_engine(path: Path, *, foreign_keys: bool = True, **connect_args: objec
 def engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = _make_engine(database_path())
+        url = database_url()
+        # Supabase's pooler closes idle connections, so each is checked before use.
+        _engine = _make_engine(database_path()) if url is None else create_engine(url, pool_pre_ping=True)
     return _engine
 
 
@@ -85,11 +128,46 @@ def reading() -> Generator[Connection]:
         yield connection
 
 
+def write_lock() -> Select:
+    """Held until the transaction ends, so one that stops partway can't leave it behind."""
+    return select(func.pg_advisory_xact_lock(WRITE_LOCK_ID))
+
+
+def _take_write_lock(connection: Connection) -> None:
+    if connection.dialect.name == "postgresql":
+        connection.execute(write_lock())
+
+
 @contextmanager
 def writing() -> Generator[Connection]:
     """One transaction, with every other write waiting for it."""
     with _write_lock, engine().begin() as connection:
+        _take_write_lock(connection)
         yield connection
+
+
+def row_level_security(table_name: str) -> DDL:
+    """Row level security with no policies, so Supabase's Data API can read and change nothing.
+
+    SQLAlchemy has no construct for this, so it's the one SQL statement written by
+    hand, agreed with the project owner. Table names are this project's own.
+    """
+    return DDL(f'ALTER TABLE "{table_name}" ENABLE ROW LEVEL SECURITY')
+
+
+def enable_row_level_security(connection: Connection, table_names: list[str]) -> None:
+    """Does nothing on SQLite, which has no Data API in front of it."""
+    if connection.dialect.name != "postgresql":
+        return
+    for name in table_names:
+        connection.execute(row_level_security(name))
+
+
+def _migrate(connection: Connection, revision: str = "head") -> None:
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS).replace("%", "%%"))
+    config.attributes["connection"] = connection
+    command.upgrade(config, revision)
 
 
 def _upgrade(path: Path, revision: str = "head") -> None:
@@ -100,15 +178,27 @@ def _upgrade(path: Path, revision: str = "head") -> None:
     rules, blanking links and deleting activities. Autocommit off is what puts
     those table changes inside the transaction.
     """
-    config = Config()
-    config.set_main_option("script_location", str(MIGRATIONS).replace("%", "%%"))
     migrating = _make_engine(path, foreign_keys=False, autocommit=False)
     try:
         with migrating.begin() as connection:
-            config.attributes["connection"] = connection
-            command.upgrade(config, revision)
+            _migrate(connection, revision)
     finally:
         migrating.dispose()
+
+
+def _prepare_postgres(fill_new: Callable[[Connection], None]) -> bool:
+    """New means Accountable's tables aren't there yet. Postgres changes tables inside a
+    transaction, so the migrations and sample data run in one, and a first start that's
+    interrupted leaves nothing behind. The write lock stops two servers starting at once
+    from both filling it.
+    """
+    with engine().begin() as connection:
+        _take_write_lock(connection)
+        new = not inspect(connection).has_table("alembic_version")
+        _migrate(connection)
+        if new:
+            fill_new(connection)
+    return new
 
 
 def prepare_database(fill_new: Callable[[Connection], None]) -> bool:
@@ -120,6 +210,9 @@ def prepare_database(fill_new: Callable[[Connection], None]) -> bool:
 
     Returns True if the database was just built.
     """
+    if on_postgres():
+        return _prepare_postgres(fill_new)
+
     path = database_path()
     path.parent.mkdir(parents=True, exist_ok=True)
 

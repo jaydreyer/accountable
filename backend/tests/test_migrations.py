@@ -104,17 +104,26 @@ def test_every_table_is_set_never_to_reuse_an_id(database):
     built = built_tables()
     for name, declared_table in db.metadata.tables.items():
         assert declared_table.dialect_options["sqlite"]["autoincrement"] is True, name
-        assert "AUTOINCREMENT" in built[name], name
+        # A person's id comes from Supabase, so the database never makes one.
+        if name != "users":
+            assert "AUTOINCREMENT" in built[name], name
 
 
 RECORDS = (organizations, contacts, deals, activities, stage_changes)
 WHEN = datetime(2026, 10, 31, 12, 0)
+# Columns the older database doesn't have yet.
+ADDED_LATER = {"created_by", "updated_by"}
 
 
 def everything() -> dict[str, list[tuple]]:
     with db.reading() as conn:
         return {
-            record.name: [tuple(row) for row in conn.execute(select(record).order_by(record.c.id))]
+            record.name: [
+                tuple(row)
+                for row in conn.execute(
+                    select(*[column for column in record.c if column.name not in ADDED_LATER]).order_by(record.c.id)
+                )
+            ]
             for record in RECORDS
         }
 
@@ -253,3 +262,27 @@ def test_an_upgrade_that_stops_partway_changes_nothing(older_database, monkeypat
     db.prepare_database(nothing)
     assert everything() == before
     assert "AUTOINCREMENT" in built_tables()["stage_changes"]
+
+
+def test_people_columns_are_added_to_an_older_database_and_its_records_show_sample_data(older_database):
+    db.prepare_database(nothing)
+
+    with db.reading() as conn:
+        for record in (organizations, contacts, deals, activities):
+            rows = conn.execute(select(record.c.created_by, record.c.updated_by)).all()
+            assert rows and all(row == (None, None) for row in rows), record.name
+
+    from fastapi.testclient import TestClient
+
+    from accountable.main import app
+    from conftest import signed_in_as
+
+    client = TestClient(app, base_url="http://localhost", headers=signed_in_as())
+    for path in ("/api/organizations", "/api/contacts", "/api/deals"):
+        assert {row["created_by_name"] for row in client.get(path).json()} == {None}, path
+
+
+def test_the_users_table_is_built(database):
+    columns = live()["users"]["columns"]
+    assert set(columns) == {"id", "email", "display_name", "created_at", "updated_at"}
+    assert columns["email"] == ("TEXT", False)

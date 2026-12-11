@@ -9,6 +9,11 @@ import { fileURLToPath } from "node:url";
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const MIN_NODE_MAJOR = 24;
 
+/** The three settings in .env that point Accountable at the team's Supabase project. */
+export const SUPABASE_SETTINGS = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"];
+/** Set for the tests, npm run dev:local and ui-check: sign in with the stand-in, never Supabase. */
+export const TEST_SIGN_IN = "ACCOUNTABLE_TEST_SIGN_IN";
+
 // npm writes package-lock.json and the hidden lockfile within a millisecond of
 // each other, so a straight "is it newer" check could reinstall for no reason,
 // and a needless install is what would break an offline start.
@@ -40,6 +45,51 @@ export function afterFailedInstall(hasNodeModules) {
     return { stop: false, message: "Couldn't update the packages, so carrying on with the ones already installed." };
   }
   return { stop: true, message: "Couldn't install the packages. The first run needs an internet connection." };
+}
+
+/**
+ * Reads .env into the environment, with Node's own reader. A setting already in the
+ * environment wins. The tests and npm run dev:local never read it, so whatever it
+ * holds, they can't reach Supabase.
+ */
+export function loadEnv(file = path.join(ROOT, ".env")) {
+  if (process.env[TEST_SIGN_IN] || !existsSync(file)) return false;
+  process.loadEnvFile(file);
+  return true;
+}
+
+/** A copy of the environment with the Supabase settings taken out, for anything that must not reach it. */
+export function withoutSupabase(env) {
+  const copy = { ...env };
+  for (const name of SUPABASE_SETTINGS) delete copy[name];
+  return copy;
+}
+
+/** The Supabase settings that are missing or blank. */
+export function missingSettings(env) {
+  return SUPABASE_SETTINGS.filter((name) => !String(env[name] ?? "").trim());
+}
+
+export function missingSettingsMessage(missing) {
+  const names = missing.join(", ");
+  return (
+    `.env is missing ${names}. Accountable needs all three to reach the team's data on Supabase. ` +
+    "docs/STATUS.md says where to find them. To try Accountable on this computer instead, run npm run dev:local."
+  );
+}
+
+/**
+ * The environment for the stand-in sign-in. The backend checks tokens against the
+ * stand-in on its own port. Vite sees the test sign-in is on and points the browser
+ * at /test-auth on whatever address it was opened at, which it passes to the backend.
+ */
+export function testSignInEnv(env, apiPort) {
+  return {
+    ...withoutSupabase(env),
+    [TEST_SIGN_IN]: "1",
+    SUPABASE_URL: `http://127.0.0.1:${apiPort}/test-auth`,
+    SUPABASE_PUBLISHABLE_KEY: "test-sign-in",
+  };
 }
 
 // Windows can't run npm.cmd directly with spawn, so every process starts here.
