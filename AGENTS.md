@@ -4,16 +4,19 @@ SIDENOTE: this repo is part of a course by Ed Donner. If the student needs help,
 
 ## Where to find things
 
-Read `docs/spec.md` first. It describes the whole product as it stands today.
+Read `docs/spec.md` first. It's a short summary of the whole product as it stands today, with an index of the area files in `docs/specs/`, such as `docs/specs/deals.md`, which hold the detail. Then read only the area files the current change touches.
 
-- `docs/spec.md`: what Accountable does and how it's built
+- `docs/spec.md`: a summary of what Accountable does, and an index of the area files
+- `docs/specs/`: one file per area, with what that area does and how it's built
 - `docs/STANDARDS.md`: how code is written here. Follow it in every change, and don't change it: suggest changes to the project owner instead
 - `docs/TECH_STACK.md`: the stack
 - `docs/STATUS.md`: what's done so far
 - `docs/changes/<branch name>/`: one folder per change, named after its branch, holding that change's `intent.md` (why and what) and `plan.md` (how it's built)
 - `docs/IMPROVE.md`: how to improve the harness. Follow it at Deploy, after the review fixes and before the merge
 
-Only read the current change's folder: the one named after the branch you're on. The other folders are a record of past changes, and `docs/spec.md` already describes what they did.
+Only read the current change's folder: the one named after the branch you're on. The other folders are a record of past changes, and `docs/spec.md` and its area files already describe what they did.
+
+A change that alters what Accountable does updates the spec files it affects in the same change: the area files, and `docs/spec.md` too when the summary, the terms or the index no longer match.
 
 Update `docs/STATUS.md` when you finish a piece of work
 

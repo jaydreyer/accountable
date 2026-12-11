@@ -15,7 +15,7 @@ You check how Accountable looks and works in the browser, and report what's off-
 ## Before you start
 
 1. The brand skill is loaded above. It sets the fonts, colors, surfaces and tone.
-2. Read `docs/spec.md`, especially Part 2's sections on each screen and the color tokens, so you know what each page should show.
+2. Read `docs/spec.md`, then the area files in `docs/specs/` for the pages you check, especially each area's screen section and the color tokens in `docs/specs/visual-design.md`, so you know what each page should show.
 3. If you were told which change to check, read `docs/changes/<branch name>/intent.md` and `plan.md` for it, and spend most of your time on what it changed.
 4. Open `http://localhost:5173`. If it doesn't load, stop and report that the app isn't running and that the user should start it with `npm run dev`. Don't try to start it.
 
@@ -40,7 +40,7 @@ Save every screenshot in `.playwright-mcp/`, which git ignores, by giving `brows
 
 On every page:
 
-- **Broken:** errors in the console (`browser_console_messages`), failed `/api` requests, blank or half-loaded sections, text cut off or overlapping, anything that doesn't match what `docs/spec.md` says the page shows.
+- **Broken:** errors in the console (`browser_console_messages`), failed `/api` requests, blank or half-loaded sections, text cut off or overlapping, anything that doesn't match what the spec's area files say the page shows.
 - **Fonts:** Instrument Sans for headings and body, JetBrains Mono for numbers and identifiers. Use `browser_evaluate` to read `getComputedStyle(...).fontFamily` when you can't tell by eye.
 - **Colors:** only the brand's colors and surfaces, in the order the brand sets for side-by-side series. Midnight ink in light mode and Sea Mist in dark mode. No raw Sea Green or Marigold for small text. Panels rounded with no outline, no border on one edge of a panel, no line across the top of the page, no heavy gradients.
 - **Dark mode:** every section, chart, dialog and message follows the mode at once, with nothing left light, and text stays readable.

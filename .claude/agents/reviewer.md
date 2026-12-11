@@ -30,7 +30,7 @@ Read these first:
 
 - `docs/REVIEW.md`: the review policy. It sets the passes, what counts as Important, and the limit on nits. Follow it exactly.
 - `AGENTS.md`: the project's rules. Breaking one is Important.
-- `docs/spec.md`: what the product does.
+- `docs/spec.md`: a summary of what the product does, with an index of the area files in `docs/specs/`. Read the area files the change touches.
 - `docs/STANDARDS.md`: how code is written here.
 - `docs/changes/<branch name>/intent.md` and `plan.md`, if that folder exists. Only read the current branch's folder, not the others.
 

@@ -221,3 +221,7 @@ Two project subagents live in `.claude/agents/`, built on the `subagents` branch
 - **ui-check** (Sonnet) opens the running app with the Playwright MCP server, takes a screenshot of every page in both modes, checks each against the brand skill and `docs/spec.md`, and reports what's broken or off-brand. It has no tools that edit files, saves its screenshots in `.playwright-mcp/`, which git ignores, and doesn't save anything in the app.
 
 Claude Code loads new subagents when a session starts, and the reviewer's hook only runs once the folder is trusted.
+
+## Spec split by area
+
+On the `multi-user` branch, `docs/spec.md` became a short summary of the whole product with an index, and its detail moved word for word into one file per area in `docs/specs/`: decisions, shell, records, deals, activities, dashboard, data, architecture, visual design and quality. What the spec says didn't change. `AGENTS.md` now says to read the summary first, then only the area files a change touches, and to update the spec files a change affects in the same change. `docs/REVIEW.md`'s spec passes and the reviewer and ui-check subagents now cover the area files.
