@@ -14,10 +14,11 @@ Every color lives in `styles.css` as a token with a light value and a dark value
 |---|---|---|---|
 | Page | `#F0F4F5` | `#04232E` | Page background |
 | Panel | `#FFFFFF` | `#000000` | Panels, cards, the top bar, dialogs, pickers, tooltips, messages |
-| Hover | `#F0F4F5` | `#0B2E3A` | Row hover, the hover tint on section links, the status filter and the mode button, the highlighted option in a picker, and the bar chart's hover band. Icon buttons hover to Panel instead, so they show against a hovered row. |
+| Hover | `#F0F4F5` | `#0B2E3A` | Row hover, the hover tint on section links and the status filter, the highlighted option in a picker, the search list and the user menu, and the bar chart's hover band. Icon buttons hover to Panel instead, so they show against a hovered row. |
 | Ink | `#073B4C` Midnight | `#CDD8DB` Sea Mist | All body text and headings (dark: 14.44:1, 11.24:1) |
 | Muted ink | `#4A6B76` | `#8AA4AD` | Secondary text (light: 5.74:1, 5.19:1; dark: 7.99:1, 6.22:1, and 5.45:1 on Hover) |
 | Primary | `#06D6A0` Sea Green, Midnight text | Same | Main buttons, current section |
+| Avatar | `#FFC145` Marigold, Midnight text | Same | The user menu's button, with the initials in On bright fill |
 | Sea Green text | `#047A5B` | `#06D6A0` | If Sea Green is ever needed as text (light: 5.33:1, 4.81:1; dark: 11.13:1, 8.66:1) |
 | Marigold text | `#866522` | `#FFC145` | If Marigold is ever needed as text (light: 5.39:1, 4.86:1; dark: 12.97:1, 10.09:1) |
 | Information | `#118AB2` Cerulean, white text | Same | Focus rings, stage-change entries, charts. A focus ring is 5.3:1 on a dark panel and 4.13:1 on the dark page. |
@@ -29,13 +30,13 @@ Every color lives in `styles.css` as a token with a light value and a dark value
 | Late tint | `#FDECF1` | `#3A1422` | Late cards (light: Midnight 10.61:1, muted 5.05:1; dark: Sea Mist 11.08:1, muted 6.13:1) |
 | Won fill | `#073B4C` Midnight, Sea Mist text | `#CDD8DB` Sea Mist, Midnight text | The Won stage everywhere, and the bar chart (8.3:1 either way) |
 | Soft bar | `#839DA5` | `#5E7A84` | The bar chart's current month |
-| Grid | `#E4ECEE` | `#1B3A45` | Chart grid lines |
+| Grid | `#E4ECEE` | `#1B3A45` | Chart grid lines, and the dividers in the user menu |
 | Pill | `#F0F4F5` | `#1B3A45` | The funnel's percentage pills (dark: Sea Mist 8.31:1) |
 | Slot | Sea Mist at 50% | `#1B3A45` | The pale slot that shows where a dragged card will land |
 | Rule | `#CDD8DB` Sea Mist | `#8AA4AD` | The underline under text links, which turns to ink on hover, the funnel's dotted leader lines, and the scrollbars of the dashboard's lists |
 | Label halo | None | `#000000` | The outline around the revenue chart's money labels |
 | Backdrop | Midnight at 40% | Black at 60% | Behind dialogs |
-| Shadow | Midnight at 18% to 24% | Black at 50% to 60% | The dragged card, dialogs, pickers and chart tooltips |
+| Shadow | Midnight at 18% to 24% | Black at 50% to 60% | The dragged card, dialogs, pickers, the search list, the user menu and chart tooltips |
 
 Nothing names a color outside this table. In particular, Ink is never used as a fill, or as text on a bright fill, because it turns pale in dark mode: the Won stage and the bars use Won fill, text on bright fills uses On bright fill, and the backdrop has its own token.
 
@@ -61,7 +62,7 @@ Stage-change entries use Cerulean, which marks them as information.
 
 ### Type
 
-The fonts are bundled through Fontsource, so they work offline (C2).
+The fonts are bundled through Fontsource, so they load from Accountable's own address (C2).
 
 | Use | Font | Size and line height | Weight |
 |---|---|---|---|
@@ -101,7 +102,7 @@ Numbers are always in JetBrains Mono, so columns of figures line up. Instrument 
 
 ### Motion
 
-The revenue line and its fill draw in once on load. Cards slide apart while one is dragged, and settle into place when dropped. Dialogs fade in quickly. Switching between light and dark mode is instant, with no fade. Nothing else moves, and all of it stops under reduced motion.
+The revenue line and its fill draw in once on load. Cards slide apart while one is dragged, and settle into place when dropped. Dialogs fade in quickly. Switching theme, including when System follows the device, is instant, with no fade. Nothing else moves, and all of it stops under reduced motion.
 
 ### Words
 
@@ -115,8 +116,17 @@ Plain business English, short labels, no exclamation marks.
 | Empty table | No deals yet. Add the first one. |
 | Empty funnel | Deals will show here once you've added some. |
 | Empty follow-ups | No follow-ups due. |
-| Connection lost | Can't reach Accountable. Check that it's still running. |
-| Mode button | Dark mode |
+| Connection lost | Can't reach Accountable. Check your internet connection, and that it's still running. |
+| Menu button | Your account |
+| Menu | Theme, Light, Dark, System, Sign out |
+| Sign-in screen | Sign in. Email. Password. People are added by whoever runs Accountable. |
+| Sign-in errors | Email or password is wrong. Can't reach the sign-in service. Check your internet connection. |
+| Signed out by the server | Sign in first. |
+| Search box | Search |
+| Search with no matches | No matches for "harb". |
+| Search, more matches | Search all contacts for "harb" |
+| Who added it | Added by Alex Rivera on Oct 31, 2026. Last changed by Jordan Lee on Nov 2, 2026. |
+| Records nobody added | Sample data, added Oct 31, 2026 |
 | Failed read | Couldn't load this. |
 | Failed read, with something already showing | Couldn't refresh this, so it may be out of date. |
 | Delete dialog | Delete Harbor & Pine? Its 4 contacts and 3 deals will stay, with no organization. This can't be undone. |
@@ -132,6 +142,8 @@ The project owner compared three mockups and chose:
 - **A new top-down sales funnel** in place of Mockup 2's funnel bars, in the style common in sales CRMs.
 
 `docs/mockups/4-chosen-design.html` brings these together, with `4-chosen-design-dashboard.png` and `4-chosen-design-pipeline.png` beside it. The app is built to it, and new screens follow its shell, colors and type. Mockups 1 to 3 stay in the folder as a record of the options, and aren't a reference.
+
+There's no mockup of the sign-in screen, the search list or the user menu. They follow the chosen design's shell, colors and type, as described in [Sign-in](sign-in.md#design) and [Search](search.md#design).
 
 There's no dark mockup. Dark mode keeps the chosen design's layout, type and shapes, and takes its colors from the dark column of [the color tokens](#color-tokens).
 

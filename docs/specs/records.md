@@ -64,6 +64,7 @@ The tables, forms, deletes and record pages shared by organizations, contacts an
 - **R3.** A deal's page shows its details, stage, value, probability, expected revenue, close date, organization and main contact, a Late chip if late, and its timeline.
 - **R4.** Each page has Edit and Delete. After a delete, the app returns to the section's table.
 - **R5.** The contacts and deals listed on these pages are short linked lists, not tables, so T1 doesn't apply to them.
+- **R6.** Each record page shows who added the record and who last changed it (U12).
 
 ## Screen: tables
 
@@ -71,4 +72,4 @@ A page title with the Add button beside it, then the search box, then the table 
 
 ## Screen: record pages
 
-Two columns of panels on the page background. The left, narrower one holds the details, plus the linked contacts and deals. The right one holds the timeline, as the main thing on the page, with Log activity at its top. Each timeline entry has a round colored icon showing its type.
+Two columns of panels on the page background. The left, narrower one holds the details, plus the linked contacts and deals. Under the details, in muted ink at label size, it reads "Added by Alex Rivera on Oct 31, 2026", and, if the record has changed since, "Last changed by Jordan Lee on Nov 2, 2026". A record nobody added reads "Sample data, added Oct 31, 2026". The right one holds the timeline, as the main thing on the page, with Log activity at its top. Each timeline entry has a round colored icon showing its type.

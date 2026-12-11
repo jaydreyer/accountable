@@ -225,3 +225,7 @@ Claude Code loads new subagents when a session starts, and the reviewer's hook o
 ## Spec split by area
 
 On the `multi-user` branch, `docs/spec.md` became a short summary of the whole product with an index, and its detail moved word for word into one file per area in `docs/specs/`: decisions, shell, records, deals, activities, dashboard, data, architecture, visual design and quality. What the spec says didn't change. `AGENTS.md` now says to read the summary first, then only the area files a change touches, and to update the spec files a change affects in the same change. `docs/REVIEW.md`'s spec passes and the reviewer and ui-check subagents now cover the area files.
+
+## Multi-user: design
+
+On the `multi-user` branch, the spec now describes Accountable as it will be once sign-in, search and the user menu are merged. Two area files are new, `docs/specs/sign-in.md` and `docs/specs/search.md`, and the others gained Supabase, Render, who added each record, the System theme and the local and test sign-in. Nothing is built yet.

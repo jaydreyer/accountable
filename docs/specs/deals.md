@@ -30,6 +30,7 @@ Each stage's usual probability of close:
 
 - **S5.** A won deal with a blank main contact is still won. There's just no contact to update.
 - **S6.** A contact's status can be edited by hand at any time. Nothing else changes it back.
+- **S7.** Whoever changes the stage is recorded as the last to change the deal, and on Won, the main contact too (U11). Stage-change entries don't show a person.
 
 ## Pipeline
 
@@ -52,8 +53,9 @@ Each stage's usual probability of close:
 3. On Won or Lost, set the close date to today, unless this request gave one.
 4. On Won, set the main contact's status to customer, if there is a main contact.
 5. Put the deal at the top of the new column, unless this request gave a place.
+6. Record the signed-in person as the last to change the deal, and on Won, the main contact.
 
-The function takes today's date as an argument, so tests can fix it.
+The function takes today's date and the signed-in person as arguments, so tests can fix them.
 
 Adding a deal at Won uses step 4 and writes no `stage_changes` row. Moving a card renumbers the target column in the same transaction. With a few hundred rows at most, this is simple and quick enough, and no fractional position scheme is needed.
 
