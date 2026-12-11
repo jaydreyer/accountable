@@ -27,9 +27,10 @@ REAL_DATA_FOLDER = PROJECT_ROOT / "data"
 TODAY = date(2026, 10, 31)
 NOW = datetime(2026, 10, 31, 15, 0, 0)
 
-# Every test runs in well under this on the project owner's computer, because CI
-# runs on a much slower machine.
-SLOWEST_TEST_SECONDS = 1.0
+# Every test runs in under a second on the project owner's computer. CI runs on a
+# machine 6 to 10 times slower, so there the limit is 5 seconds. GitHub sets CI.
+ON_CI = os.environ.get("CI", "").lower() not in ("", "0", "false")
+SLOWEST_TEST_SECONDS = 5.0 if ON_CI else 1.0
 
 # The tests make their own keys and never reach Supabase or the test sign-in.
 SUPABASE_URL = "http://auth.test"
@@ -65,7 +66,7 @@ def pytest_runtest_makereport(item, call):
     report = outcome.get_result()
     if report.passed and report.when in ("setup", "call") and report.duration >= SLOWEST_TEST_SECONDS:
         report.outcome = "failed"
-        report.longrepr = f"The test's {report.when} took {report.duration:.2f}s. Every test must take under a second."
+        report.longrepr = f"The test's {report.when} took {report.duration:.2f}s. Every test must take under {SLOWEST_TEST_SECONDS:g}s."
 
 
 def token(person: dict[str, Any] = ALEX, *, key=None, key_id: str = KEY_ID, **claims: Any) -> str:

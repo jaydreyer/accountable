@@ -85,7 +85,7 @@ Each is the usual choice for its job and is kept up.
 | `frontend/src/components/SignIn.tsx` | New: the sign-in screen, as `sign-in.md` describes |
 | `frontend/src/App.tsx`, `frontend/src/main.tsx` | Show the sign-in screen in place of every page while signed out (U1) |
 | `frontend/src/test-utils.tsx`, `frontend/src/test-setup.ts` | Render as signed in by default, with a stub session and no supabase-js network |
-| `frontend/vite.config.ts` | Build `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` into the app, pass `/test-auth` to the backend, add supabase-js to `optimizeDeps`, and set `testTimeout` to 1000ms |
+| `frontend/vite.config.ts` | Build `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` into the app, pass `/test-auth` to the backend, add supabase-js to `optimizeDeps`, and set `testTimeout` to 1000ms, or 5000ms on CI |
 | `frontend/src/lib/api.test.ts`, `App.test.tsx`, `main.test.tsx`, `components/SignIn.test.tsx` (new), `components/ConnectionMessage.test.tsx` | See Proof |
 | `e2e/sign-in.spec.ts` | New: U1 to U5 and U7 |
 
@@ -216,7 +216,7 @@ Run ui-check against `npm run dev:local`. Then the full check by hand from `qual
 
 ### Unit tests
 
-Every unit test runs in under a second on the project owner's computer, and the runners fail any that don't.
+Every unit test runs in under a second on the project owner's computer, and the runners fail any that don't. On CI, where GitHub sets `CI`, the runners allow 5 seconds instead, because the first CI run of this branch found its machine 6 to 10 times slower and failed tests that take a tenth of a second here. The project owner agreed this on 2026-12-10.
 
 **Backend (pytest)**
 

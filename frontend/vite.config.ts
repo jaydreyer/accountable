@@ -12,6 +12,7 @@ const cacheDir = process.env.ACCOUNTABLE_VITE_CACHE ?? "node_modules/.vite";
 const testSignIn = Boolean(process.env.ACCOUNTABLE_TEST_SIGN_IN);
 const supabaseUrl = testSignIn ? "/test-auth" : (process.env.SUPABASE_URL ?? "");
 const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY ?? "";
+const onCi = !["", "0", "false"].includes((process.env.CI ?? "").toLowerCase());
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -59,8 +60,9 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}", "../scripts/*.test.mjs"],
     setupFiles: ["src/test-setup.ts"],
     restoreMocks: true,
-    // CI runs on a much slower machine, so every test must take under a second here.
-    testTimeout: 1000,
+    // Every test must take under a second here. CI runs on a machine 6 to 10 times
+    // slower, so there the limit is 5 seconds. GitHub sets CI.
+    testTimeout: onCi ? 5000 : 1000,
     // A leftover .only would skip the rest of its file and still pass.
     allowOnly: false,
     coverage: {

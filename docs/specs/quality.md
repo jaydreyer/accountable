@@ -29,7 +29,7 @@ Accountable is on the public internet, so signing in is what keeps the team's re
 
 ## Testing
 
-`npm test` runs a TypeScript type check, because Vite doesn't check types, then all three layers, and uses a database of its own. It never reaches Supabase: it removes the Supabase settings from everything it starts, and signs in through the test sign-in. Every unit test, old and new, runs in under a second on the project owner's computer, because CI runs on a much slower machine, and `npm test` counts a slower one as a failure.
+`npm test` runs a TypeScript type check, because Vite doesn't check types, then all three layers, and uses a database of its own. It never reaches Supabase: it removes the Supabase settings from everything it starts, and signs in through the test sign-in. Every unit test, old and new, runs in under a second on the project owner's computer, and `npm test` counts a slower one as a failure. CI runs on a machine 6 to 10 times slower, so where `CI` is set, as GitHub sets it, the limit is 5 seconds.
 
 **Backend (pytest)**, on a fresh temporary database each test:
 

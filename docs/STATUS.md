@@ -293,3 +293,7 @@ Left open from the same review: the user cache in `users.remember` is set before
 12. **The theme stopped following the device once signed out.** The app follows it above the sign-in screen, and a theme the browser wouldn't store now survives signing out and in again.
 
 Number 13, the network requirement against `docs/STANDARDS.md`, is settled: the project owner agreed an exception for Supabase and Render, recorded under Risks in `docs/changes/multi-user/plan.md`. Still open: the review's two smaller gaps, setup notes for asymmetric signing keys and the stand-in's refresh tokens in the spec, are also open. A Postgres database was never available here, so the `0004` migration and the cast sum are tested on SQLite and by the Postgres type in the table definition only.
+
+## Multi-user: CI test limit
+
+The first CI run of this branch failed five tests that went over the one-second limit, although each takes well under it here: the two `DataTable` paging tests take 117ms and 211ms here, and took 1.1s and 1.2s on CI. The project owner decided the limit stays one second on this computer and is 5 seconds on CI, where GitHub sets `CI`. Both `backend/tests/conftest.py` and `frontend/vite.config.ts` read it.

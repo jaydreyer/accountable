@@ -20,7 +20,7 @@ A small team shares one Accountable on the web. Everyone signs in and works on t
 - The theme moves from the dark mode button into the menu. System follows the device's setting.
 - Accountable now needs an internet connection, for Supabase. The tests still run without one.
 - The app deploys to Render's free plan as one web service: FastAPI serves the built frontend and the API, migrations run when it starts, and it answers at its onrender.com address. A render.yaml describes it, with the Supabase settings entered in Render, not written in the file.
-- Every unit test, old and new, runs in under a second on this computer, because CI runs on a much slower machine.
+- Every unit test, old and new, runs in under a second on this computer, because CI runs on a much slower machine. On CI, which runs 6 to 10 times slower, the limit is 5 seconds, as the project owner decided on 2026-12-10.
 - No new dependencies unless the plan makes the case for one.
 - `npm run dev` uses the Supabase database named in .env. `npm run seed` and `npm run empty` still work against it, but before asking for `yes` they name the database they're about to wipe, because it's the whole team's data.
 - "Who added it" shows the person's display name from their Supabase user metadata if it's set, otherwise their email. The initials on the menu come from the same. Sample records show "Sample data".
