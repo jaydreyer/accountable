@@ -10,7 +10,7 @@ Signing in and out, who can use Accountable, the record of who added and last ch
 - **U2.** The sign-in screen asks for an email and a password, and signs in through Supabase Auth. There's no sign-up, magic link, password reset or sign-in with Google. People are added in Supabase's dashboard, and a line under the button says so.
 - **U3.** A wrong email or password says "Email or password is wrong." without saying which. If Supabase can't be reached, the screen says "Can't reach the sign-in service. Check your internet connection." What was typed stays, apart from the password.
 - **U4.** Signing in is remembered in this browser, across a refresh and a restart, until the person signs out. The session renews itself while the app is open, so nobody is signed out in the middle of their work.
-- **U5.** If the session ends anyway, for example because the person was removed in Supabase, the next request is refused and the sign-in screen shows at the same address. Anything typed into an open dialog is lost.
+- **U5.** If the session ends anyway, for example because the person was removed in Supabase, the sign-in screen shows at the same address once the backend refuses a request. The backend checks tokens without asking Supabase, so the access token the browser already holds keeps working until it runs out, at most an hour later, and renewing it then fails. Anything typed into an open dialog is lost.
 - **U6.** Signing out ends the session, clears everything the app holds in memory about the team's records, and shows the sign-in screen. The theme choice stays, because it belongs to the browser.
 - **U7.** Every API route refuses a request with no valid token with 401 and "Sign in first.", and the app then shows the sign-in screen. The backend takes the person from the token and never from anything else in the request.
 
@@ -18,7 +18,7 @@ Signing in and out, who can use Accountable, the record of who added and last ch
 
 - **U8.** Everyone who can sign in can do everything: there are no roles or permissions.
 - **U9.** A person's name is the display name in their Supabase user metadata if it's set, otherwise their email. Their initials come from the same: the first letters of the first and last words of the name, or, with no name, the first letter of the email and the letter after its first dot, dash or underscore before the @, if there is one. `jay.dreyer@example.com` gives JD, and `sam@example.com` gives S.
-- **U10.** A person who is removed in Supabase can no longer sign in, but the records they added keep showing their name.
+- **U10.** A person who is removed in Supabase can no longer sign in, and is signed out within the hour (U5), but the records they added keep showing their name.
 
 ### Who added it
 
@@ -77,7 +77,7 @@ The name is in ink at body size and the email under it in muted ink, with the em
 
 The browser signs in with `@supabase/supabase-js`, using only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. supabase-js keeps the session in the browser's storage and renews it before it runs out. Every API request carries the current access token in an `Authorization: Bearer` header. The app uses no cookies, so another website can't make the browser send a signed-in request.
 
-On every request, the backend checks the token's signature against the public keys Supabase publishes at `SUPABASE_URL/auth/v1/.well-known/jwks.json`, and checks that it hasn't expired, that its issuer is `SUPABASE_URL/auth/v1`, and that its audience and role are `authenticated`. It keeps the keys in memory and fetches them again when a token names a key it doesn't have, at most once a minute. If it can't fetch them, it answers 503 with "Can't check your sign-in right now.", which the app shows as a failed read (N6). The person is the token's `sub`, with their email and display name from its `email` and `user_metadata` claims.
+On every request, the backend checks the token's signature against the public keys Supabase publishes at `SUPABASE_URL/auth/v1/.well-known/jwks.json`, and checks that it hasn't expired, that its issuer is `SUPABASE_URL/auth/v1`, and that its audience and role are `authenticated`. It never asks Supabase whether the session is still open, so a token stays good until it expires, Supabase's default being an hour (U5). It keeps the keys in memory and fetches them again when a token names a key it doesn't have, at most once a minute, counting a fetch that failed. A token whose key is already in hand never waits on a fetch. If it can't fetch them, it answers 503 with "Can't check your sign-in right now.", which the app shows as a failed read (N6). The person is the token's `sub`, with their email and display name from its `email` and `user_metadata` claims.
 
 The backend keeps a `users` table of everyone who has signed in, so it can show other people's names. It writes a person's row the first time they make a request, and again only when their name or email has changed. Each record's `created_by` and `updated_by` point at this table, and a blank one shows "Sample data" (U13).
 

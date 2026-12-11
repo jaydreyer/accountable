@@ -265,3 +265,12 @@ Three things in the build differ from the plan's wording, and may want a line in
 - The stand-in keeps a refresh token good until the session ends, unlike Supabase, because the end-to-end tests share one session across pages.
 
 The backend fetches Supabase's keys directly, past any proxy, when they're on this computer, as the stand-in's are. That keeps `dev:local` working with every proxy pointed at a dead port.
+
+## Multi-user: review
+
+The reviewer agent checked `multi-user` against `main` and found two important problems, both now fixed:
+
+- **A removed person kept access until their token ran out.** The backend checks tokens without asking Supabase, as the plan chose, so `sign-in.md` U5 and U10 now say a removed person is signed out within the hour, not on their next request.
+- **Made-up tokens could stall the API while Supabase was out of reach.** A failed fetch of Supabase's keys didn't count towards the once-a-minute limit, and the fetch held the lock every token check waited on. A failed fetch now counts, and a token whose key is already in hand never waits on a fetch. `test_auth.py` covers both.
+
+Left open from the same review: the user cache in `users.remember` is set before the commit, signing out doesn't end the session in Supabase (`scope: "local"`), legacy HS256 projects get a plain 401, Render's health check against the trusted hosts, and a request in flight at sign-out refilling the cleared cache.

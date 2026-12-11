@@ -79,29 +79,63 @@ def _fetch_keys() -> dict[str, Any]:
 
 
 class Keys:
-    """Supabase's public keys, kept in memory."""
+    """Supabase's public keys, kept in memory.
+
+    A fetch that fails counts towards the once-a-minute limit too, so tokens naming made-up
+    keys can't send for them on every request while Supabase is slow or out of reach. Only
+    one fetch runs at a time, and a key already in hand is found without waiting for it.
+    """
 
     def __init__(self) -> None:
         self._keys: dict[str, jwt.PyJWK] = {}
-        self._fetched_at: float | None = None
+        self._tried_at: float | None = None
+        self._failed = False
         self._lock = threading.Lock()
+        self._fetching = threading.Lock()
 
     def clear(self) -> None:
-        with self._lock:
+        with self._fetching, self._lock:
             self._keys = {}
-            self._fetched_at = None
+            self._tried_at = None
+            self._failed = False
+
+    def _known(self, key_id: str) -> jwt.PyJWK | None:
+        with self._lock:
+            return self._keys.get(key_id)
+
+    def _tried_recently(self) -> bool:
+        """Whether a fetch was tried under a minute ago. Raises if that fetch failed."""
+        with self._lock:
+            if self._tried_at is None or time.monotonic() - self._tried_at >= REFETCH_SECONDS:
+                return False
+            if self._failed:
+                raise KeysUnavailable("the last fetch failed under a minute ago")
+            return True
+
+    def _refetch(self) -> None:
+        with self._lock:
+            self._tried_at = time.monotonic()
+        try:
+            published = jwt.PyJWKSet.from_dict(_fetch_keys())
+        except (KeysUnavailable, jwt.PyJWKSetError) as error:
+            with self._lock:
+                self._failed = True
+            raise KeysUnavailable(str(error)) from error
+        with self._lock:
+            self._keys = {key.key_id: key for key in published.keys if key.key_id}
+            self._failed = False
 
     def find(self, key_id: str) -> jwt.PyJWK | None:
-        with self._lock:
-            if key_id in self._keys:
-                return self._keys[key_id]
-            recently = self._fetched_at is not None and time.monotonic() - self._fetched_at < REFETCH_SECONDS
-            if recently:
+        if key := self._known(key_id):
+            return key
+        with self._fetching:
+            # Another request may have fetched the keys while this one waited.
+            if key := self._known(key_id):
+                return key
+            if self._tried_recently():
                 return None
-            published = jwt.PyJWKSet.from_dict(_fetch_keys())
-            self._keys = {key.key_id: key for key in published.keys if key.key_id}
-            self._fetched_at = time.monotonic()
-            return self._keys.get(key_id)
+            self._refetch()
+            return self._known(key_id)
 
 
 keys = Keys()

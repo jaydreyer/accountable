@@ -12,12 +12,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from accountable import auth
-from conftest import ALEX, JORDAN, PUBLISHED_KEYS, SIGNING_KEY, SUPABASE_URL, token
+from conftest import ALEX, JORDAN, KEY_ID, PUBLISHED_KEYS, SIGNING_KEY, SUPABASE_URL, token
 
 ME = "/api/me"
 OTHER_KEY = ec.generate_private_key(ec.SECP256R1())
 # Taken before the tests replace it with their own keys.
 REAL_FETCH = auth._fetch_keys
+REAL_MONOTONIC = time.monotonic
 
 
 def bearer(value: str) -> dict[str, str]:
@@ -126,6 +127,81 @@ def test_keys_that_cant_be_fetched_give_503(signed_out, monkeypatch):
     reply = signed_out.get(ME, headers=bearer(token()))
     assert reply.status_code == 503
     assert reply.json() == {"detail": "Can't check your sign-in right now."}
+
+
+def test_a_failed_fetch_isnt_tried_again_for_a_minute(signed_out, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(auth.time, "monotonic", lambda: clock[0])
+    tries: list[int] = []
+
+    def unreachable():
+        tries.append(1)
+        raise auth.KeysUnavailable("no network")
+
+    monkeypatch.setattr(auth, "_fetch_keys", unreachable)
+    for _ in range(5):
+        reply = signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="made-up")))
+        assert reply.status_code == 503
+    assert len(tries) == 1
+
+    clock[0] += auth.REFETCH_SECONDS
+    signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="made-up")))
+    assert len(tries) == 2
+
+
+def test_a_fetch_that_works_after_one_that_failed_is_used(signed_out, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(auth.time, "monotonic", lambda: clock[0])
+    answers = [auth.KeysUnavailable("no network"), PUBLISHED_KEYS]
+
+    def flaky():
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(auth, "_fetch_keys", flaky)
+    assert signed_out.get(ME, headers=bearer(token())).status_code == 503
+    clock[0] += auth.REFETCH_SECONDS
+    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
+
+
+def test_a_known_key_still_works_while_fetches_fail(signed_out, monkeypatch):
+    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
+
+    def unreachable():
+        raise auth.KeysUnavailable("no network")
+
+    monkeypatch.setattr(auth, "_fetch_keys", unreachable)
+    monkeypatch.setattr(auth.time, "monotonic", lambda: REAL_MONOTONIC() + auth.REFETCH_SECONDS)
+    assert signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="made-up"))).status_code == 503
+    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
+
+
+def test_a_known_key_doesnt_wait_for_a_slow_fetch(signed_out, published_keys, monkeypatch):
+    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
+    started, release = threading.Event(), threading.Event()
+
+    def slow():
+        started.set()
+        release.wait(5)
+        return PUBLISHED_KEYS
+
+    monkeypatch.setattr(auth, "_fetch_keys", slow)
+    monkeypatch.setattr(auth.time, "monotonic", lambda: REAL_MONOTONIC() + auth.REFETCH_SECONDS)
+    waiting = threading.Thread(target=auth.keys.find, args=("made-up",))
+    waiting.start()
+    try:
+        assert started.wait(5)
+        assert auth.keys.find(KEY_ID) is not None
+    finally:
+        release.set()
+        waiting.join()
+
+
+def test_a_key_set_with_no_usable_keys_gives_503(signed_out, monkeypatch):
+    monkeypatch.setattr(auth, "_fetch_keys", lambda: {"keys": []})
+    assert signed_out.get(ME, headers=bearer(token())).status_code == 503
 
 
 class Published(BaseHTTPRequestHandler):
