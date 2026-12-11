@@ -21,7 +21,7 @@ Accountable is on the public internet, so signing in is what keeps the team's re
 - No cross-origin access is allowed, and the backend's trusted host check accepts only `localhost`, `127.0.0.1` and the `onrender.com` address Render gives in `RENDER_EXTERNAL_HOSTNAME`.
 - On this computer, the backend and Vite listen on the local machine only. On Render, the backend listens on all addresses at Render's port, behind Render's HTTPS.
 - Vite's CORS support stays off, since by default it trusts pages on other local ports, and it serves only `frontend/` and the packages, since by default it serves the whole repo, database included.
-- Every page is sent with a content security policy that allows scripts, styles, fonts and images only from the app's own address, plus the theme script in `index.html` by its hash, allows connections only to the app and `SUPABASE_URL`, and stops other sites from showing the app in a frame. A script injected into a page then has nowhere to send a stolen session.
+- When FastAPI serves the built app, as on Render and with `npm start`, every page is sent with a content security policy that allows scripts, styles, fonts and images only from the app's own address, plus the theme script in `index.html` by its hash, allows connections only to the app and `SUPABASE_URL`, and stops other sites from showing the app in a frame. A script injected into a page then has nowhere to send a stolen session.
 - The API accepts only JSON request bodies.
 - Website links must be `http` or `https`, so a saved value can't run a script when clicked.
 - The test sign-in can't start beside the team's data (see [Test sign-in](sign-in.md#test-sign-in)).

@@ -42,7 +42,8 @@ scripts/
 backend/accountable/
   main.py                         app, trusted hosts, JSON-only check, security headers, startup, routers, the built frontend
   db.py                           SQLite or Postgres engine, metadata, foreign keys, write lock, migrations on start
-  auth.py                         token check, the users table, names and initials, GET /api/me, the test sign-in stand-in
+  auth.py                         token check, the signed-in person, the test sign-in stand-in
+  users.py                        the users table, names and initials, GET /api/me
   cli.py                          seed and empty commands
   migrations/                     Alembic, with batch mode on
   crm/
@@ -67,7 +68,7 @@ e2e/                              people.json holds the test sign-in's made-up p
 data/                             created on first run, the *.db file is git-ignored
 ```
 
-`crm/` holds everything specific to the sales CRM, on both sides, so a later business area gets a folder beside it. `crm/` can import `db.py` and `auth.py`, but neither imports `crm/`. Sign-in and people aren't part of the CRM, so `auth.py` sits beside `db.py`. Search covers CRM records, so its router lives in `crm/`. Only `main.py`, `cli.py` and the migrations name `crm/`. The dashboard's figures and funnel live in its router.
+`crm/` holds everything specific to the sales CRM, on both sides, so a later business area gets a folder beside it. `crm/` can import `db.py`, `auth.py` and `users.py`, but none of them imports `crm/`. Sign-in and people aren't part of the CRM, so `auth.py` and `users.py` sit beside `db.py`. Search covers CRM records, so its router lives in `crm/`. Only `main.py`, `cli.py` and the migrations name `crm/`. The dashboard's figures and funnel live in its router.
 
 ## Libraries
 
