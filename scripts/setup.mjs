@@ -2,10 +2,11 @@
 // Node built-ins only: on the first run, no npm package is installed yet.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const MIN_NODE_MAJOR = 24;
@@ -18,13 +19,51 @@ export const LOCKFILE_MARGIN_MS = 2000;
 /** The shared app's settings. With all three, the backend runs as the shared app, against Supabase. */
 export const SHARED_SETTINGS = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"];
 
+/** The Copilot's settings (J16), which npm run dev and npm start read from the shell or .env. */
+export const COPILOT_SETTINGS = ["OPENROUTER_API_KEY", "OPENROUTER_MODEL"];
+
+/** Where the backend finds OpenRouter. Only the tests set it, to their stand-in or to a port nothing answers on. */
+export const OPENROUTER_ADDRESS = "OPENROUTER_BASE_URL";
+
 // The names the shared app's build reads, and uv's own way to load a settings file such as .env.
+// The Copilot's are added back only by the commands that should have them.
 const LEFT_OUT_LOCALLY = new Set([
   ...SHARED_SETTINGS,
+  ...COPILOT_SETTINGS,
+  OPENROUTER_ADDRESS,
   "VITE_SUPABASE_URL",
   "VITE_SUPABASE_PUBLISHABLE_KEY",
   "UV_ENV_FILE",
 ]);
+
+/** The Copilot's settings, each from the shell where it's set there and from .env otherwise. A blank one is left out. */
+export function copilotSettings(shell, envFileText = "") {
+  const fromFile = parseEnv(envFileText);
+  const settings = {};
+  for (const name of COPILOT_SETTINGS) {
+    const value = [shell[name], fromFile[name]].find((candidate) => candidate?.trim());
+    if (value) settings[name] = value.trim();
+  }
+  return settings;
+}
+
+/** This project's .env, or nothing if there isn't one. */
+export function readEnvFileText() {
+  const envFile = path.join(ROOT, ".env");
+  return existsSync(envFile) ? readFileSync(envFile, "utf8") : "";
+}
+
+/**
+ * The Copilot's settings for npm run dev. A test that starts a copy sets OpenRouter's address
+ * to its stand-in, and then only the shell's settings count, so no test reads the real key from .env.
+ */
+export function devCopilotSettings(shell = process.env, readEnvFile = readEnvFileText) {
+  if (shell[OPENROUTER_ADDRESS]) {
+    const names = [...COPILOT_SETTINGS, OPENROUTER_ADDRESS];
+    return Object.fromEntries(names.filter((name) => shell[name] !== undefined).map((name) => [name, shell[name]]));
+  }
+  return copilotSettings(shell, readEnvFile());
+}
 
 const UV_HELP = "Install uv from https://docs.astral.sh/uv/getting-started/installation/ and try again.";
 const NODE_HELP = "Install the current LTS from https://nodejs.org and try again.";

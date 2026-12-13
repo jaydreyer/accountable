@@ -64,6 +64,16 @@ from accountable.crm.tables import activities, contacts, deals, organizations
 from accountable.invoices.tables import invoices, payments
 from accountable.products.tables import name_key, products
 
+
+@pytest.fixture(autouse=True)
+def no_real_model(monkeypatch) -> None:
+    """No test calls a real model (C9): no key, and OpenRouter's address is a port nothing answers on.
+    test_copilot.py stands in for OpenRouter and sets a key of its own."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
+    monkeypatch.setenv("OPENROUTER_BASE_URL", "http://127.0.0.1:9/api/v1")
+
+
 LOCAL = "http://localhost"
 # Where a request from this computer comes from. The local copy's sign-in accepts no
 # other, and TestClient's own, "testclient", isn't an address.

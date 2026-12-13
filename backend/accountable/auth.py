@@ -28,7 +28,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp
 
 from accountable import db, settings
-from accountable.users import Profile, profile, remember, users
+from accountable.users import Profile, name_of, profile, remember, users
 
 SIGNED_OUT = "Sign in to use Accountable."
 KEYS_UNREACHABLE = "Can't check your sign-in right now."
@@ -282,6 +282,19 @@ def current_user(request: Request) -> str:
 
 
 CurrentUser = Annotated[str, Depends(current_user)]
+
+
+def current_name(user_id: CurrentUser) -> str:
+    """The signed-in person's name as the app shows it, from what the sign-in check saw (U8)."""
+    seen = _seen_as(user_id)
+    if seen is None:
+        with db.reading() as conn:
+            row = conn.execute(select(users.c.name, users.c.email).where(users.c.id == user_id)).one()
+        seen = (row.name, row.email)
+    return name_of(*seen)
+
+
+CurrentName = Annotated[str, Depends(current_name)]
 
 router = APIRouter()
 

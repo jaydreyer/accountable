@@ -27,6 +27,7 @@ from accountable.bills import schemas as bills_schemas
 from accountable.bills import tables as bills_tables
 from accountable.company import router as company_settings
 from accountable.company import schemas as company_schemas
+from accountable.copilot import router as copilot
 from accountable.crm import schemas as crm_schemas
 from accountable.crm import search as crm_search
 from accountable.crm.routers import activities, contacts, dashboard, deals, meta, organizations
@@ -143,6 +144,8 @@ def _signed_in_routes() -> APIRouter:
         for router in area.routers:
             routes.include_router(router)
     routes.include_router(search.router([kind for area in AREAS for kind in area.kinds]))
+    # The Copilot owns no records, so it isn't an area. It reaches them only through the browser.
+    routes.include_router(copilot.router)
     return routes
 
 

@@ -54,7 +54,7 @@ describe("stackFor", () => {
   it("gives each worker its own ports and database", () => {
     const first = stackFor({ slot: 0, worker: 0, database });
     const second = stackFor({ slot: 0, worker: 1, database });
-    for (const key of ["webPort", "apiPort", "copyWebPort", "copyApiPort", "database"]) {
+    for (const key of ["webPort", "apiPort", "copyWebPort", "copyApiPort", "openRouterPort", "database"]) {
       expect(first[key]).not.toBe(second[key]);
     }
   });
@@ -69,15 +69,15 @@ describe("stackFor", () => {
   });
 
   it("lists every port a slot's workers get", () => {
-    const { webPort, apiPort, copyWebPort, copyApiPort } = stackFor({ slot: 1, worker: 2, database });
+    const { webPort, apiPort, copyWebPort, copyApiPort, openRouterPort } = stackFor({ slot: 1, worker: 2, database });
     const listed = workerPorts(1, 3);
-    expect(listed).toHaveLength(12);
-    expect(listed).toEqual(expect.arrayContaining([webPort, apiPort, copyWebPort, copyApiPort]));
+    expect(listed).toHaveLength(15);
+    expect(listed).toEqual(expect.arrayContaining([webPort, apiPort, copyWebPort, copyApiPort, openRouterPort]));
   });
 
   it("never lets one port reach another, at the most runs and workers", () => {
     expect(new Set(everyPort).size).toBe(everyPort.length);
-    expect(everyPort).toHaveLength(1 + MAX_RUNS + TURNS + MAX_RUNS * MAX_WORKERS * 4);
+    expect(everyPort).toHaveLength(1 + MAX_RUNS + TURNS + MAX_RUNS * MAX_WORKERS * 5);
   });
 
   it("stays clear of the app's own ports, the older test ports and the ports handed out for connections", () => {

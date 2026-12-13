@@ -802,6 +802,17 @@ The quote form, `useQuoteForm` in `QuoteForm.tsx`, fills itself the same way fro
 
 `npm run check` passes: 6,166 tests in 6m 07s, of which 4,199 backend, 1,633 frontend, 317 end-to-end and 17 speed. Two unit tests took a second or more: `test_the_data_really_is_at_the_limits` at 1.1s, as before, and `test_other_image_formats_are_refused[WEBP]` at 6.6s, and 4.8s in a `check:quick` afterwards. That one wasn't in the list after the merge, and nothing here touches it.
 
+## Copilot: build
+
+Built from `docs/changes/copilot/plan.md`, J1 to J25 in `docs/specs/copilot.md`.
+
+- **Backend:** `backend/accountable/copilot/` holds `GET /copilot`, which says whether a key is set and names the model, and `POST /copilot/chat`, which adds the instructions and tools and asks OpenRouter for the model's next message, with Python's standard library. It never passes the key back, and turns each of OpenRouter's errors into J20's words.
+- **The tools** are listed once, in `shared/copilot-tools.json`: 22 reads and 9 changes. The backend sends them to the model, and the browser runs them through `lib/api.ts` as the signed-in person. A change shows a card and runs only on Confirm.
+- **Frontend:** `frontend/src/copilot/` holds the top bar's button, the panel, the card, the conversation's steps (at most 8 per question, Stop, New conversation) and the tools. The search box narrowed to 136px to make room for the button.
+- **Settled while building**, and written into the specs: moving a deal is its own tool, `move_deal`, and editing a deal never changes its stage. Editing an activity names the deal or contact it's on, so the card can show its old values. Tool results reach the model inside `<records>` markers. The end-to-end stand-in for OpenRouter is `e2e/fake-openrouter.ts`, run by a worker fixture. The test commands point every backend at a port where nothing answers, and `npm run dev` reads `.env` for the Copilot only when that port isn't set.
+- **Tests:** `backend/tests/test_copilot.py` (140), `frontend/src/copilot/` (61, across three files), `e2e/copilot.spec.ts` (7), and new cases in `test_layout.py`, `layout.test.ts` and the scripts' tests. `quality.spec.ts` and `menu.spec.ts` count one more Tab stop for the button.
+- **Found while testing:** Chrome's `scrollIntoView` now returns a promise, so an effect that returned it broke the panel on close. The panel's effects now return nothing.
+
 ## Running Accountable
 
 Accountable runs two ways:
@@ -944,6 +955,18 @@ Quotes, invoices with their lines and payments, and bills are in the same `trunc
 After that, Render deploys `main` by itself each time CI passes on it, and never a commit whose CI failed. If a start fails, for example because row-level security is off on a table, Render keeps the last good version running.
 
 On the free plan, the app sleeps after 15 minutes without visits, and the next visit takes about a minute to wake it. Supabase pauses a free project after a week without use, and restoring it in Supabase's dashboard brings it back with its data.
+
+### The Copilot
+
+The Copilot answers questions about your records and makes changes you confirm. It needs an OpenRouter key, and without one the panel says it isn't set up and the rest of the app works as before.
+
+1. Make a free account at openrouter.ai, then make a key under Keys.
+2. Add it to `.env` as `OPENROUTER_API_KEY=...`, and restart `npm run dev` or `npm start`. On Render, add it under the service's Environment, as `OPENROUTER_API_KEY`.
+3. To use another model, set `OPENROUTER_MODEL`, such as `OPENROUTER_MODEL=meta-llama/llama-3.3-70b-instruct:free`. It's `openrouter/free` unless you set it, which picks a free model that can use tools. It must be one that can.
+
+Free models have daily limits on OpenRouter's side. When one is reached, the Copilot says so, and you can try again in a minute, or tomorrow if the day's free requests are used up. A paid model needs credit on your OpenRouter account.
+
+What the Copilot reads to answer goes to OpenRouter and the provider it picks, and free providers may keep what they're sent. So don't add the key if your records mustn't leave your computer or Supabase.
 
 ### Not yet proven
 

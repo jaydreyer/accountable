@@ -177,6 +177,8 @@ backend/accountable/
                                   errors in J19 and J20
     openrouter.py                 the request to OpenRouter, with the standard library, and reading its reply and errors
     instructions.py               the model's instructions (J18), with today and the person's name
+    tools.py                      reads shared/copilot-tools.json, and gives the model each tool without the keys only
+                                  the browser uses
 backend/tests/
 frontend/index.html               the page, with a short script that applies the saved theme before anything draws
 frontend/src/
@@ -248,12 +250,14 @@ frontend/src/
     CopilotButton.tsx             the top bar's button
     CopilotPanel.tsx              the panel: the conversation, tool rows, the box, Stop and New conversation
     ConfirmCard.tsx               the card that asks before a change (J10)
+    Copilot.tsx                   holds the conversation and whether the panel is open, for the top bar
     conversation.ts               the conversation's state and its steps: asking the backend, running tools, stopping
     tools.ts                      runs a tool from shared/copilot-tools.json through lib/api.ts, with its filters and
                                   trimming (J24), and the words for its row and its card
 frontend/dist/                    the built frontend, from npm start and Render, git-ignored
-e2e/                              the end-to-end tests, and fake-openrouter.mjs, the stand-in for OpenRouter that
-                                  answers from a script, which the test servers point the backend at
+e2e/                              the end-to-end tests, and fake-openrouter.ts, the stand-in for OpenRouter that
+                                  answers from a script, run by a worker fixture on the port the test servers point
+                                  the worker's backend at
 data/                             the local copy's database and what it needs to sign its own tokens, created on first
                                   run and git-ignored
 ```

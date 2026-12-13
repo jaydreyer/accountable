@@ -8,6 +8,7 @@ import { BillsMoney } from "./bills/charts/MoneySection";
 import { Bill } from "./bills/pages/Bill";
 import { Bills } from "./bills/pages/Bills";
 import { SettingsPage } from "./company/SettingsPage";
+import { Copilot } from "./copilot/Copilot";
 import { Icon } from "./components/Icon";
 import { MissingRecord } from "./components/MissingRecord";
 import type { RecordPanel } from "./components/RecordLayout";
@@ -98,7 +99,7 @@ const DASHBOARD_SECTIONS: DashboardSection[] = [{ name: "money", Section: MoneyS
 
 function AppShell() {
   useMeta(); // Fetched early, because it never changes and forms need it straight away.
-  return <Shell sections={SECTIONS} search={<Search groups={SEARCH_GROUPS} />} />;
+  return <Shell sections={SECTIONS} copilot={<Copilot />} search={<Search groups={SEARCH_GROUPS} />} />;
 }
 
 const router = createBrowserRouter([

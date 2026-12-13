@@ -57,9 +57,20 @@ export function chooseWorkers({ cores, memoryGb, requested, otherRuns = 0 }) {
   return Math.max(1, Math.floor(forTheMachine / (otherRuns + 1)));
 }
 
+// After the turns' ports, so that none of the ports from before the Copilot moved.
+const FIRST_OPENROUTER_PORT = FIRST_TURN_PORT + TURNS;
+
 function portsFor(slot, worker) {
-  const first = FIRST_WORKER_PORT + (slot * MAX_WORKERS + worker) * PORTS_PER_WORKER;
-  return { webPort: first, apiPort: first + 1, copyWebPort: first + 2, copyApiPort: first + 3 };
+  const index = slot * MAX_WORKERS + worker;
+  const first = FIRST_WORKER_PORT + index * PORTS_PER_WORKER;
+  return {
+    webPort: first,
+    apiPort: first + 1,
+    copyWebPort: first + 2,
+    copyApiPort: first + 3,
+    // Where the worker's stand-in for OpenRouter listens, which its backend asks rather than OpenRouter.
+    openRouterPort: FIRST_OPENROUTER_PORT + index,
+  };
 }
 
 /** Everything one Playwright worker has to itself, so workers, and runs in other worktrees, can run side by side. */

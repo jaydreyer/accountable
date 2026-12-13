@@ -184,3 +184,13 @@ def test_sqlite_specific_code_stays_in_db():
     for path in sources():
         if path.name != "db.py":
             assert "sqlite3" not in path.read_text(), path
+
+
+def test_the_copilot_imports_no_area_and_no_database():
+    """It reaches the records only through the browser, as the signed-in person (J25)."""
+    copilot = [path for path in sources() if path.relative_to(PACKAGE).parts[0] == "copilot"]
+    assert len(copilot) >= 4  # The check is looking in the right place.
+    for path in copilot:
+        source = path.read_text()
+        assert imported_areas(source) == set(), path
+        assert not re.search(r"from accountable import [^\n]*\bdb\b|accountable\.db\b|import sqlalchemy", source), path

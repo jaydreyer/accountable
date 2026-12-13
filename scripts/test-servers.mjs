@@ -33,6 +33,9 @@ for (let index = 0; index < workers; index += 1) {
     ACCOUNTABLE_DB: stack.database,
     ACCOUNTABLE_WEB_PORT: String(stack.webPort),
     ACCOUNTABLE_API_PORT: String(stack.apiPort),
+    // The Copilot is set up, and asks the worker's own stand-in for OpenRouter, which e2e/fixtures.ts starts.
+    OPENROUTER_API_KEY: "test-key",
+    OPENROUTER_BASE_URL: `http://127.0.0.1:${stack.openRouterPort}/api/v1`,
   };
   const apiPort = String(stack.apiPort);
   const backend = [

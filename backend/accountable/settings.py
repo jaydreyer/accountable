@@ -5,7 +5,7 @@ not all is a mistake, so the backend stops and names the ones missing.
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -61,3 +61,26 @@ def _postgres_url(value: str) -> URL:
 
 def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+OPENROUTER_ADDRESS = "https://openrouter.ai/api/v1"
+DEFAULT_MODEL = "openrouter/free"
+
+
+@dataclass(frozen=True)
+class Copilot:
+    """The Copilot's settings (J16). The key is left out of the repr, so it can't reach a log."""
+
+    api_key: str | None = field(repr=False)
+    model: str
+    base_url: str
+
+
+def copilot() -> Copilot:
+    """Read at each request, from the backend's own environment, so the tests can set them.
+    OPENROUTER_BASE_URL is only ever the tests' stand-in for OpenRouter."""
+    return Copilot(
+        api_key=os.environ.get("OPENROUTER_API_KEY", "").strip() or None,
+        model=os.environ.get("OPENROUTER_MODEL", "").strip() or DEFAULT_MODEL,
+        base_url=(os.environ.get("OPENROUTER_BASE_URL", "").strip() or OPENROUTER_ADDRESS).rstrip("/"),
+    )

@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  COPILOT_SETTINGS,
   LOCKFILE_MARGIN_MS,
   SHARED_SETTINGS,
   afterFailedInstall,
   commandFor,
+  copilotSettings,
+  devCopilotSettings,
   isReady,
   localEnv,
   needsInstall,
@@ -144,5 +147,48 @@ describe("localEnv", () => {
     const given = { ...shared };
     localEnv(given);
     expect(given).toEqual(shared);
+  });
+
+  it("leaves out the Copilot's settings, which only the commands that should have them add back", () => {
+    const copilot = { OPENROUTER_API_KEY: "sk-or-x", OPENROUTER_MODEL: "some/model", OPENROUTER_BASE_URL: "http://x" };
+    expect(localEnv({ ...copilot, PATH: "/usr/bin" })).toEqual({ PATH: "/usr/bin" });
+  });
+});
+
+describe("copilotSettings", () => {
+  const KEY = "sk-or-from-file";
+
+  it("reads the key and the model from .env", () => {
+    const text = `OPENROUTER_API_KEY=${KEY}\nOPENROUTER_MODEL=some/model:free\nDATABASE_URL=postgresql://x\n`;
+    expect(copilotSettings({}, text)).toEqual({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: "some/model:free" });
+  });
+
+  it("takes the shell's over .env's, and leaves out blank ones", () => {
+    const text = `OPENROUTER_API_KEY=${KEY}\nOPENROUTER_MODEL=\n`;
+    expect(copilotSettings({ OPENROUTER_API_KEY: "sk-or-shell" }, text)).toEqual({ OPENROUTER_API_KEY: "sk-or-shell" });
+    expect(copilotSettings({ OPENROUTER_API_KEY: "  " }, "")).toEqual({});
+  });
+
+  it("reads only the Copilot's two settings", () => {
+    expect(copilotSettings({ PATH: "/bin" }, "SUPABASE_URL=x\nOPENROUTER_BASE_URL=y\n")).toEqual({});
+    expect(COPILOT_SETTINGS).toEqual(["OPENROUTER_API_KEY", "OPENROUTER_MODEL"]);
+  });
+});
+
+describe("devCopilotSettings", () => {
+  const fromFile = () => "OPENROUTER_API_KEY=sk-or-real\n";
+
+  it("reads .env when no test has pointed the backend at a stand-in", () => {
+    expect(devCopilotSettings({}, fromFile)).toEqual({ OPENROUTER_API_KEY: "sk-or-real" });
+  });
+
+  it("never reads .env once a test has, and passes on only the shell's settings", () => {
+    const readEnvFile = vi.fn(fromFile);
+    const shell = { OPENROUTER_BASE_URL: "http://127.0.0.1:9/api/v1", OPENROUTER_API_KEY: "", PATH: "/bin" };
+    expect(devCopilotSettings(shell, readEnvFile)).toEqual({
+      OPENROUTER_BASE_URL: "http://127.0.0.1:9/api/v1",
+      OPENROUTER_API_KEY: "",
+    });
+    expect(readEnvFile).not.toHaveBeenCalled();
   });
 });

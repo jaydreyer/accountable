@@ -1,0 +1,615 @@
+[
+  {
+    "name": "search",
+    "description": "Find organizations, contacts, deals and active products whose names match some words. Use it to find a record's id from its name.",
+    "method": "GET",
+    "path": "/search",
+    "change": false,
+    "arguments": {
+      "q": { "type": "string", "description": "The words to look for, such as part of a name." }
+    },
+    "required": ["q"]
+  },
+  {
+    "name": "list_organizations",
+    "description": "List organizations, with their counts of contacts and open deals, the value of their open deals and their last activity.",
+    "method": "GET",
+    "path": "/organizations",
+    "change": false,
+    "arguments": {
+      "name": {
+        "type": "string",
+        "description": "Only organizations whose name contains this.",
+        "filter": { "field": "name", "op": "contains" }
+      },
+      "industry": {
+        "type": "string",
+        "description": "Only organizations whose industry contains this.",
+        "filter": { "field": "industry", "op": "contains" }
+      }
+    },
+    "required": []
+  },
+  {
+    "name": "get_organization",
+    "description": "Read one organization, with its contacts and its deals.",
+    "method": "GET",
+    "path": "/organizations/{organization_id}",
+    "change": false,
+    "arguments": {
+      "organization_id": { "type": "integer", "description": "The organization's id.", "in": "path" }
+    },
+    "required": ["organization_id"]
+  },
+  {
+    "name": "organization_timeline",
+    "description": "Read an organization's timeline: the notes, calls, emails and stage changes of its contacts and deals, newest first.",
+    "method": "GET",
+    "path": "/organizations/{organization_id}/timeline",
+    "change": false,
+    "arguments": {
+      "organization_id": { "type": "integer", "description": "The organization's id.", "in": "path" }
+    },
+    "required": ["organization_id"]
+  },
+  {
+    "name": "list_contacts",
+    "description": "List contacts, with their organization, email, phone, job title, status and last activity.",
+    "method": "GET",
+    "path": "/contacts",
+    "change": false,
+    "arguments": {
+      "name": {
+        "type": "string",
+        "description": "Only contacts whose name contains this.",
+        "filter": { "field": "name", "op": "contains" }
+      },
+      "organization_id": {
+        "type": "integer",
+        "description": "Only this organization's contacts.",
+        "filter": { "field": "organization_id", "op": "equals" }
+      },
+      "status": {
+        "type": "string",
+        "enum": ["lead", "qualified", "customer"],
+        "description": "Only contacts with this status.",
+        "filter": { "field": "status", "op": "equals" }
+      }
+    },
+    "required": []
+  },
+  {
+    "name": "get_contact",
+    "description": "Read one contact, with their deals.",
+    "method": "GET",
+    "path": "/contacts/{contact_id}",
+    "change": false,
+    "arguments": {
+      "contact_id": { "type": "integer", "description": "The contact's id.", "in": "path" }
+    },
+    "required": ["contact_id"]
+  },
+  {
+    "name": "contact_timeline",
+    "description": "Read a contact's timeline: their notes, calls, emails and follow-ups, newest first.",
+    "method": "GET",
+    "path": "/contacts/{contact_id}/timeline",
+    "change": false,
+    "arguments": {
+      "contact_id": { "type": "integer", "description": "The contact's id.", "in": "path" }
+    },
+    "required": ["contact_id"]
+  },
+  {
+    "name": "list_deals",
+    "description": "List deals, with their organization, main contact, stage, value in dollars, probability, expected revenue and close date. The open stages are new, qualified, proposal and negotiation.",
+    "method": "GET",
+    "path": "/deals",
+    "change": false,
+    "arguments": {
+      "name": {
+        "type": "string",
+        "description": "Only deals whose name contains this.",
+        "filter": { "field": "name", "op": "contains" }
+      },
+      "stages": {
+        "type": "array",
+        "items": { "type": "string", "enum": ["new", "qualified", "proposal", "negotiation", "won", "lost"] },
+        "description": "Only deals in these stages.",
+        "filter": { "field": "stage", "op": "one_of" }
+      },
+      "organization_id": {
+        "type": "integer",
+        "description": "Only this organization's deals.",
+        "filter": { "field": "organization_id", "op": "equals" }
+      },
+      "close_from": {
+        "type": "string",
+        "format": "date",
+        "description": "Only deals closing on or after this date, YYYY-MM-DD.",
+        "filter": { "field": "close_date", "op": "from" }
+      },
+      "close_to": {
+        "type": "string",
+        "format": "date",
+        "description": "Only deals closing on or before this date, YYYY-MM-DD.",
+        "filter": { "field": "close_date", "op": "to" }
+      }
+    },
+    "required": []
+  },
+  {
+    "name": "get_deal",
+    "description": "Read one deal.",
+    "method": "GET",
+    "path": "/deals/{deal_id}",
+    "change": false,
+    "arguments": {
+      "deal_id": { "type": "integer", "description": "The deal's id.", "in": "path" }
+    },
+    "required": ["deal_id"]
+  },
+  {
+    "name": "deal_timeline",
+    "description": "Read a deal's timeline: its notes, calls, emails, follow-ups and stage changes, newest first.",
+    "method": "GET",
+    "path": "/deals/{deal_id}/timeline",
+    "change": false,
+    "arguments": {
+      "deal_id": { "type": "integer", "description": "The deal's id.", "in": "path" }
+    },
+    "required": ["deal_id"]
+  },
+  {
+    "name": "get_dashboard",
+    "description": "Read the dashboard: revenue this month and last, deals won, the open pipeline and expected revenue, overdue and upcoming follow-ups, late deals, the pipeline by stage and recent activity.",
+    "method": "GET",
+    "path": "/dashboard",
+    "change": false,
+    "arguments": {},
+    "required": []
+  },
+  {
+    "name": "get_stages",
+    "description": "Read the deal stages, each with its usual probability and whether it's open, and the contact statuses and activity types.",
+    "method": "GET",
+    "path": "/meta",
+    "change": false,
+    "arguments": {},
+    "required": []
+  },
+  {
+    "name": "list_products",
+    "description": "List the price list: each product's name, description, unit price in dollars and whether it's active.",
+    "method": "GET",
+    "path": "/products",
+    "change": false,
+    "arguments": {
+      "name": {
+        "type": "string",
+        "description": "Only products whose name contains this.",
+        "filter": { "field": "name", "op": "contains" }
+      },
+      "active": {
+        "type": "boolean",
+        "description": "Only active products, or only archived ones.",
+        "filter": { "field": "active", "op": "equals" }
+      }
+    },
+    "required": []
+  },
+  {
+    "name": "list_quotes",
+    "description": "List quotes, with their number, status, deal, organization, dates and totals in dollars.",
+    "method": "GET",
+    "path": "/quotes",
+    "change": false,
+    "arguments": {
+      "status": {
+        "type": "string",
+        "enum": ["draft", "sent", "accepted", "declined"],
+        "description": "Only quotes with this status.",
+        "filter": { "field": "status", "op": "equals" }
+      },
+      "deal_id": {
+        "type": "integer",
+        "description": "Only this deal's quotes.",
+        "filter": { "field": "deal_id", "op": "equals" }
+      },
+      "organization_id": {
+        "type": "integer",
+        "description": "Only this organization's quotes.",
+        "filter": { "field": "organization_id", "op": "equals" }
+      }
+    },
+    "required": []
+  },
+  {
+    "name": "get_quote",
+    "description": "Read one quote, with its lines.",
+    "method": "GET",
+    "path": "/quotes/{quote_id}",
+    "change": false,
+    "arguments": {
+      "quote_id": { "type": "integer", "description": "The quote's id.", "in": "path" }
+    },
+    "required": ["quote_id"]
+  },
+  {
+    "name": "list_invoices",
+    "description": "List invoices, with their number, status, deal, organization, dates, total and what's still owed, in dollars.",
+    "method": "GET",
+    "path": "/invoices",
+    "change": false,
+    "arguments": {
+      "status": {
+        "type": "string",
+        "enum": ["draft", "issued", "part_paid", "overdue", "paid", "void"],
+        "description": "Only invoices with this status.",
+        "filter": { "field": "shows_as", "op": "equals" }
+      },
+      "deal_id": {
+        "type": "integer",
+        "description": "Only this deal's invoices.",
+        "filter": { "field": "deal.id", "op": "equals" }
+      },
+      "organization_id": {
+        "type": "integer",
+        "description": "Only this organization's invoices.",
+        "filter": { "field": "organization.id", "op": "equals" }
+      },
+      "due_from": {
+        "type": "string",
+        "format": "date",
+        "description": "Only invoices due on or after this date, YYYY-MM-DD.",
+        "filter": { "field": "due_date", "op": "from" }
+      },
+      "due_to": {
+        "type": "string",
+        "format": "date",
+        "description": "Only invoices due on or before this date, YYYY-MM-DD.",
+        "filter": { "field": "due_date", "op": "to" }
+      }
+    },
+    "required": []
+  },
+  {
+    "name": "get_invoice",
+    "description": "Read one invoice, with its lines and payments.",
+    "method": "GET",
+    "path": "/invoices/{invoice_id}",
+    "change": false,
+    "arguments": {
+      "invoice_id": { "type": "integer", "description": "The invoice's id.", "in": "path" }
+    },
+    "required": ["invoice_id"]
+  },
+  {
+    "name": "get_money_owed_to_us",
+    "description": "Read what customers owe us: the total owed, the total overdue, how late it is, and the payments received each month.",
+    "method": "GET",
+    "path": "/invoices/money",
+    "change": false,
+    "arguments": {},
+    "required": []
+  },
+  {
+    "name": "list_bills",
+    "description": "List the bills from suppliers, with the supplier, number, dates, category, amounts in dollars and when each was paid.",
+    "method": "GET",
+    "path": "/bills",
+    "change": false,
+    "arguments": {
+      "paid": {
+        "type": "boolean",
+        "description": "Only paid bills, or only unpaid ones.",
+        "filter": { "field": "paid_on", "op": "present" }
+      },
+      "organization_id": {
+        "type": "integer",
+        "description": "Only this supplier's bills.",
+        "filter": { "field": "organization.id", "op": "equals" }
+      },
+      "category": {
+        "type": "string",
+        "enum": ["software", "contractors", "travel", "office", "marketing", "other"],
+        "description": "Only bills in this category.",
+        "filter": { "field": "category", "op": "equals" }
+      },
+      "due_from": {
+        "type": "string",
+        "format": "date",
+        "description": "Only bills due on or after this date, YYYY-MM-DD.",
+        "filter": { "field": "due_date", "op": "from" }
+      },
+      "due_to": {
+        "type": "string",
+        "format": "date",
+        "description": "Only bills due on or before this date, YYYY-MM-DD.",
+        "filter": { "field": "due_date", "op": "to" }
+      }
+    },
+    "required": []
+  },
+  {
+    "name": "get_bill",
+    "description": "Read one bill.",
+    "method": "GET",
+    "path": "/bills/{bill_id}",
+    "change": false,
+    "arguments": {
+      "bill_id": { "type": "integer", "description": "The bill's id.", "in": "path" }
+    },
+    "required": ["bill_id"]
+  },
+  {
+    "name": "get_money_we_owe",
+    "description": "Read what we owe suppliers: the total unpaid, the total overdue, the bills due in the next 30 days, and spending by category for each of the last 12 months.",
+    "method": "GET",
+    "path": "/bills/dashboard",
+    "change": false,
+    "arguments": {},
+    "required": []
+  },
+  {
+    "name": "get_company_settings",
+    "description": "Read the company settings: the business's name, address, email, phone, tax rate and the numbering of quotes and invoices.",
+    "method": "GET",
+    "path": "/settings",
+    "change": false,
+    "arguments": {},
+    "required": []
+  },
+  {
+    "name": "add_organization",
+    "description": "Add an organization. The person confirms it first.",
+    "method": "POST",
+    "path": "/organizations",
+    "change": true,
+    "noun": "organization",
+    "arguments": {
+      "name": { "type": "string", "description": "Its name.", "label": "Name" },
+      "website": { "type": "string", "description": "Its website, such as example.com.", "label": "Website" },
+      "industry": { "type": "string", "description": "Its industry.", "label": "Industry" },
+      "notes": { "type": "string", "description": "Notes about it.", "label": "Notes" }
+    },
+    "required": ["name"]
+  },
+  {
+    "name": "edit_organization",
+    "description": "Change an organization's name, website, industry or notes. Send only the fields that change. The person confirms it first.",
+    "method": "PATCH",
+    "path": "/organizations/{organization_id}",
+    "change": true,
+    "noun": "organization",
+    "record": "/organizations/{organization_id}",
+    "arguments": {
+      "organization_id": { "type": "integer", "description": "The organization's id.", "in": "path" },
+      "name": { "type": "string", "description": "Its new name.", "label": "Name" },
+      "website": { "type": "string", "description": "Its new website.", "label": "Website" },
+      "industry": { "type": "string", "description": "Its new industry.", "label": "Industry" },
+      "notes": { "type": "string", "description": "Its new notes.", "label": "Notes" }
+    },
+    "required": ["organization_id"]
+  },
+  {
+    "name": "add_contact",
+    "description": "Add a contact at an organization. The person confirms it first.",
+    "method": "POST",
+    "path": "/contacts",
+    "change": true,
+    "noun": "contact",
+    "arguments": {
+      "name": { "type": "string", "description": "Their name.", "label": "Name" },
+      "organization_id": {
+        "type": "integer",
+        "description": "Their organization's id.",
+        "label": "Organization",
+        "names": "/organizations/{value}"
+      },
+      "email": { "type": "string", "description": "Their email address.", "label": "Email" },
+      "phone": { "type": "string", "description": "Their phone number.", "label": "Phone" },
+      "job_title": { "type": "string", "description": "Their job title.", "label": "Job title" },
+      "status": {
+        "type": "string",
+        "enum": ["lead", "qualified", "customer"],
+        "description": "Their status. Lead unless said otherwise.",
+        "label": "Status"
+      }
+    },
+    "required": ["name", "organization_id"]
+  },
+  {
+    "name": "edit_contact",
+    "description": "Change a contact's name, organization, email, phone, job title or status. Send only the fields that change. The person confirms it first.",
+    "method": "PATCH",
+    "path": "/contacts/{contact_id}",
+    "change": true,
+    "noun": "contact",
+    "record": "/contacts/{contact_id}",
+    "arguments": {
+      "contact_id": { "type": "integer", "description": "The contact's id.", "in": "path" },
+      "name": { "type": "string", "description": "Their new name.", "label": "Name" },
+      "organization_id": {
+        "type": "integer",
+        "description": "Their new organization's id.",
+        "label": "Organization",
+        "names": "/organizations/{value}"
+      },
+      "email": { "type": "string", "description": "Their new email address.", "label": "Email" },
+      "phone": { "type": "string", "description": "Their new phone number.", "label": "Phone" },
+      "job_title": { "type": "string", "description": "Their new job title.", "label": "Job title" },
+      "status": {
+        "type": "string",
+        "enum": ["lead", "qualified", "customer"],
+        "description": "Their new status.",
+        "label": "Status"
+      }
+    },
+    "required": ["contact_id"]
+  },
+  {
+    "name": "add_deal",
+    "description": "Add a deal for an organization, with its main contact, value in whole dollars and expected close date. The person confirms it first.",
+    "method": "POST",
+    "path": "/deals",
+    "change": true,
+    "noun": "deal",
+    "arguments": {
+      "name": { "type": "string", "description": "The deal's name.", "label": "Name" },
+      "organization_id": {
+        "type": "integer",
+        "description": "The organization's id.",
+        "label": "Organization",
+        "names": "/organizations/{value}"
+      },
+      "main_contact_id": {
+        "type": "integer",
+        "description": "The main contact's id.",
+        "label": "Main contact",
+        "names": "/contacts/{value}"
+      },
+      "stage": {
+        "type": "string",
+        "enum": ["new", "qualified", "proposal", "negotiation", "won", "lost"],
+        "description": "Its stage. New unless said otherwise.",
+        "label": "Stage"
+      },
+      "value": { "type": "integer", "description": "Its value in whole dollars.", "label": "Value" },
+      "probability": {
+        "type": "integer",
+        "description": "Its probability, 0 to 100. Leave it out for the stage's usual one.",
+        "label": "Probability"
+      },
+      "close_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Its expected close date, YYYY-MM-DD.",
+        "label": "Close date"
+      }
+    },
+    "required": ["name", "organization_id", "main_contact_id", "value", "close_date"]
+  },
+  {
+    "name": "edit_deal",
+    "description": "Change a deal's name, organization, main contact, value, probability or close date. Send only the fields that change. To change its stage, use move_deal. The person confirms it first.",
+    "method": "PATCH",
+    "path": "/deals/{deal_id}",
+    "change": true,
+    "noun": "deal",
+    "record": "/deals/{deal_id}",
+    "arguments": {
+      "deal_id": { "type": "integer", "description": "The deal's id.", "in": "path" },
+      "name": { "type": "string", "description": "Its new name.", "label": "Name" },
+      "organization_id": {
+        "type": "integer",
+        "description": "Its new organization's id.",
+        "label": "Organization",
+        "names": "/organizations/{value}"
+      },
+      "main_contact_id": {
+        "type": "integer",
+        "description": "Its new main contact's id.",
+        "label": "Main contact",
+        "names": "/contacts/{value}"
+      },
+      "value": { "type": "integer", "description": "Its new value in whole dollars.", "label": "Value" },
+      "probability": { "type": "integer", "description": "Its new probability, 0 to 100.", "label": "Probability" },
+      "close_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Its new expected close date, YYYY-MM-DD.",
+        "label": "Close date"
+      }
+    },
+    "required": ["deal_id"]
+  },
+  {
+    "name": "move_deal",
+    "description": "Move a deal to another stage, as dragging its card on the board does. Won and lost set the close date to today, and won makes the main contact a customer. The person confirms it first.",
+    "method": "PATCH",
+    "path": "/deals/{deal_id}",
+    "change": true,
+    "noun": "deal",
+    "record": "/deals/{deal_id}",
+    "arguments": {
+      "deal_id": { "type": "integer", "description": "The deal's id.", "in": "path" },
+      "stage": {
+        "type": "string",
+        "enum": ["new", "qualified", "proposal", "negotiation", "won", "lost"],
+        "description": "The stage to move it to.",
+        "label": "Stage"
+      }
+    },
+    "required": ["deal_id", "stage"]
+  },
+  {
+    "name": "add_activity",
+    "description": "Log a note, call or email on a contact or a deal, with an optional follow-up date. The person confirms it first.",
+    "method": "POST",
+    "path": "/activities",
+    "change": true,
+    "noun": "activity",
+    "arguments": {
+      "type": {
+        "type": "string",
+        "enum": ["note", "call", "email"],
+        "description": "What kind of activity. A note unless said otherwise.",
+        "label": "Type"
+      },
+      "description": { "type": "string", "description": "What happened, or what to do.", "label": "Description" },
+      "deal_id": {
+        "type": "integer",
+        "description": "The deal it's about, if any.",
+        "label": "Deal",
+        "names": "/deals/{value}"
+      },
+      "contact_id": {
+        "type": "integer",
+        "description": "The contact it's about, if any.",
+        "label": "Contact",
+        "names": "/contacts/{value}"
+      },
+      "follow_up_date": {
+        "type": "string",
+        "format": "date",
+        "description": "When to follow up, YYYY-MM-DD.",
+        "label": "Follow-up"
+      }
+    },
+    "required": ["description"]
+  },
+  {
+    "name": "edit_activity",
+    "description": "Change an activity's type, description or follow-up date, or mark its follow-up done or not done. Name the deal or the contact it's on, as its timeline shows. Send only the fields that change. The person confirms it first.",
+    "method": "PATCH",
+    "path": "/activities/{activity_id}",
+    "change": true,
+    "noun": "activity",
+    "record": "timeline",
+    "arguments": {
+      "activity_id": { "type": "integer", "description": "The activity's id.", "in": "path" },
+      "deal_id": { "type": "integer", "description": "The deal it's on, if it's on a deal.", "in": "lookup" },
+      "contact_id": { "type": "integer", "description": "The contact it's on, if it's on a contact.", "in": "lookup" },
+      "type": {
+        "type": "string",
+        "enum": ["note", "call", "email"],
+        "description": "Its new type.",
+        "label": "Type"
+      },
+      "description": { "type": "string", "description": "Its new description.", "label": "Description" },
+      "follow_up_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Its new follow-up date, YYYY-MM-DD.",
+        "label": "Follow-up"
+      },
+      "follow_up_done": {
+        "type": "boolean",
+        "description": "Whether the follow-up is done.",
+        "label": "Follow-up done"
+      }
+    },
+    "required": ["activity_id"]
+  }
+]

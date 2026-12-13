@@ -1,5 +1,6 @@
 import { expect, test as base, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from "@playwright/test";
 
+import { FakeOpenRouter } from "./fake-openrouter";
 import { SESSION_KEY, SIGNED_IN, stack, tokenFor } from "./helpers";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -16,6 +17,15 @@ type Fixtures = {
   sessionToken: string;
   /** The API, signed in as another teammate. */
   requestAs: (teammate: string) => Promise<APIRequestContext>;
+  /** The stand-in for OpenRouter, with no scripts yet, which this worker's backend asks for the Copilot's answers. */
+  model: FakeOpenRouter;
+};
+
+type WorkerFixtures = {
+  /** The worker's own port for the stand-in, where scripts/test-servers.mjs points its backend. */
+  openRouterPort: number;
+  /** Started once for the worker, and only by the tests that use the Copilot. */
+  openRouter: FakeOpenRouter;
 };
 
 type WatchState = { allowed: RegExp[]; problems: string[] };
@@ -49,7 +59,7 @@ function signedInApi(playwright: Playwright, token: string) {
   return playwright.request.newContext({ baseURL: BASE_URL, extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
 }
 
-export const test = base.extend<Fixtures>({
+export const test = base.extend<Fixtures, WorkerFixtures>({
   baseURL: BASE_URL,
 
   teammate: [SIGNED_IN.name, { option: true }],
@@ -80,6 +90,24 @@ export const test = base.extend<Fixtures>({
       return request;
     });
     await Promise.all(opened.map((request) => request.dispose()));
+  },
+
+  openRouterPort: [stack.openRouterPort, { scope: "worker", option: true }],
+
+  openRouter: [
+    async ({ openRouterPort }, use) => {
+      const openRouter = new FakeOpenRouter();
+      await openRouter.start(openRouterPort);
+      await use(openRouter);
+      await openRouter.stop();
+    },
+    { scope: "worker" },
+  ],
+
+  model: async ({ openRouter }, use) => {
+    openRouter.reset();
+    await use(openRouter);
+    openRouter.reset();
   },
 
   expectConsoleError: async ({ page }, use) => {

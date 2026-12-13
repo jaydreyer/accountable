@@ -20,10 +20,13 @@ import { createRequire } from "node:module";
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 
-import { ROOT, localEnv, setup, start, stop } from "./setup.mjs";
+import { OPENROUTER_ADDRESS, ROOT, localEnv, setup, start, stop } from "./setup.mjs";
 import { TURNS, chooseWorkers, workerPorts } from "./test-plan.mjs";
 import { duration, readPlaywright, readPytest, readVitest, summarize } from "./test-report.mjs";
 import { joinTestRuns } from "./test-runs.mjs";
+
+// Port 9 is the discard port, which nothing on a developer's computer listens on.
+const NO_OPENROUTER = "http://127.0.0.1:9/api/v1";
 
 const node = process.execPath;
 const bin = (...parts) => path.join(ROOT, "node_modules", ...parts);
@@ -231,6 +234,9 @@ async function startRun(mostWorkers) {
     ACCOUNTABLE_VITE_CACHE: path.join(ROOT, "node_modules", ".vite-test"),
     // A file saved mid-run, by the person, an agent or a teammate, would otherwise reload pages mid-test.
     ACCOUNTABLE_VITE_WATCH: "off",
+    // Every backend a test starts asks a port nothing answers on rather than OpenRouter, unless
+    // the test points it at its own stand-in, so no test calls a real model (C9).
+    [OPENROUTER_ADDRESS]: NO_OPENROUTER,
   };
 
   await waitForTurn(thisRun);

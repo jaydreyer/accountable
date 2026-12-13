@@ -229,13 +229,14 @@ async function tabThrough(page: Page, presses: number) {
 test("every control can be reached by Tab and shows a focus ring", async ({ page }) => {
   await page.goto("/organizations");
   await expect(page.locator("tbody tr").first()).toBeVisible();
-  // Past the nine sections, the search box, the menu, Add, the table's search and its headings.
-  const table = await tabThrough(page, 24);
+  // Past the nine sections, the Copilot, the search box, the menu, Add, the table's search and its headings.
+  const table = await tabThrough(page, 25);
   for (const name of [
     "A Dashboard",
     "A Deals",
     "A Products",
     "A Bills",
+    "BUTTON Copilot",
     "INPUT Search organizations, contacts, deals and products",
     `BUTTON Menu for ${SIGNED_IN.name}`,
     "BUTTON Add organization",
@@ -249,13 +250,13 @@ test("every control can be reached by Tab and shows a focus ring", async ({ page
 
   await page.goto("/");
   await expect(page.getByTestId("follow-up").first()).toBeVisible();
-  const dashboard = await tabThrough(page, 22);
+  const dashboard = await tabThrough(page, 23);
   expect([...dashboard].some((name) => name.startsWith("INPUT Mark "))).toBe(true);
   expect([...dashboard]).toContain("A Open the pipeline");
 
   await page.goto("/pipeline");
   await expect(page.locator("[data-deal]").first()).toBeVisible();
-  const board = await tabThrough(page, 16);
+  const board = await tabThrough(page, 17);
   expect([...board].some((name) => name.startsWith("BUTTON Add deal to "))).toBe(true);
   expect([...board].some((name) => name.startsWith("A $"))).toBe(true);
 
@@ -332,6 +333,7 @@ test("the top bar stays on one line at 1280 by 720, even with the widest date", 
   expect(await linesOf(date)).toEqual([1]);
   for (const part of [
     bar.getByRole("navigation", { name: "Sections" }),
+    bar.getByRole("button", { name: "Copilot" }),
     bar.getByRole("combobox"),
     date,
     bar.getByRole("button", { name: `Menu for ${SIGNED_IN.name}` }),

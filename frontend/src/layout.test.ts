@@ -173,3 +173,22 @@ describe("files that read data", () => {
     }
   });
 });
+
+describe("the Copilot", () => {
+  it("imports only lib/ and components/, so it reaches every area by its routes alone", () => {
+    const importing = appCode()
+      .filter((file) => file.startsWith("copilot/"))
+      .flatMap((file) => imported(file).map((target) => ({ file, target })));
+    expect(importing.some(({ target }) => target.startsWith("lib/"))).toBe(true); // Looking in the right place.
+    // And its tools, from shared/, which the backend reads too.
+    const wrong = importing.filter(({ target }) => !/^(copilot|lib|components|\.\.\/\.\.\/shared)\//.test(target));
+    expect(wrong).toEqual([]);
+  });
+
+  it("is imported by App.tsx alone", () => {
+    const importing = appCode()
+      .filter((file) => !file.startsWith("copilot/"))
+      .filter((file) => imported(file).some((target) => target.startsWith("copilot/")));
+    expect(importing).toEqual(["App.tsx"]);
+  });
+});
