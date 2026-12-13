@@ -1,158 +1,324 @@
-# Architecture
+# Spec: Architecture and libraries
 
-How the backend and frontend are put together: the layout, libraries, API, frontend rules and deployment. Part of the Accountable spec: read [docs/spec.md](../spec.md) first, because its terms and [Not in Accountable yet](../spec.md#not-in-accountable-yet) apply here too.
+Part of the [spec](../spec.md), which has the summary, the terms, the quality rules and the index of every area file.
 
 ## Architecture
 
+The local copy, from `npm run dev`:
+
 ```
-Browser
-  React app  ---- /api ---->  Vite dev server, http://localhost:5173 (npm run dev)
-     |                        or FastAPI serving the built app (npm start, Render)
-     |                              |
-     |                        FastAPI: checks the token on every /api request
-     |                              |
-     |                        SQLAlchemy Core + Alembic
-     |                              |
-     |                        Postgres on Supabase (DATABASE_URL)
-     |                        or data/accountable.db (npm run dev:local, tests)
-     |
-     +---- sign-in -------->  Supabase Auth (SUPABASE_URL)
-                              or the test sign-in stand-in (npm run dev:local, tests)
+Browser                       http://localhost:5173
+  React app  ---- /api ---->  Vite dev server (proxies /api)
+                                    |
+                              FastAPI on 127.0.0.1:8765
+                              signs and checks the made-up teammates' tokens
+                                    |
+                              SQLAlchemy Core + Alembic
+                                    |
+                              data/accountable.db (SQLite)
 ```
 
-The browser talks to two addresses: Accountable's own, for the app and its API, and Supabase Auth, for signing in. The API is on the app's own address, so the backend still needs no cross-origin setup. The browser never reaches the database.
+The shared app, on Render or from `npm start`:
+
+```
+Browser  ---- sign-in ---->  Supabase Auth
+  React app
+     |
+     +---- pages and /api, with the token ---->  FastAPI on Render, https://<service name>.onrender.com
+                                                 (npm start: 127.0.0.1:8000)
+                                                 serves frontend/dist and /api
+                                                 checks each token with Supabase's public keys
+                                                       |
+                                                 SQLAlchemy Core + Alembic
+                                                       |
+                                                 Postgres on Supabase, through the session pooler
+```
+
+In both, the browser talks to one address for pages and data, so the backend needs no cross-origin setup. In the shared app it also talks to Supabase Auth, to sign in and renew its token.
+
+The Copilot, in both copies, once `OPENROUTER_API_KEY` is set:
+
+```
+Browser: Copilot panel
+  |  1. POST /api/copilot/chat, the conversation so far
+  |                                  FastAPI adds the instructions and tools, holds the key
+  |                                        ---- HTTPS ---->  OpenRouter, the model in OPENROUTER_MODEL
+  |  <- the model's next message: words, or the tools it asks for
+  |  2. each tool, as the signed-in person, a change only once confirmed:
+  +---- GET /api/deals, PATCH /api/deals/7 and so on ---->  FastAPI's own routes, as from any page
+  |  3. the tools' results go back with the next POST /api/copilot/chat, until the model answers in words
+```
 
 ```
 package.json, package-lock.json   root scripts, npm workspace for frontend/
-render.yaml                       the Render web service
-.env.example                      the three settings, with no values
-pyproject.toml, uv.lock           backend/accountable/ as an installable package
+pyproject.toml, uv.lock           backend/accountable/ as an installable package, and the ruff, ty and coverage settings
+render.yaml                       the shared app's Render web service, with no secret values
+docs/INDEPENDENT_REVIEW.md        independent review of multi-user against week1day5-end, including code quality findings
 playwright.config.ts
-shared/                           expected-revenue-cases.json and website-cases.json, read by both unit test suites
+eslint.config.js, .prettierrc.json, .prettierignore, .gitleaks.toml   settings for npm run check
+lefthook.yml                      the git pre-commit hook
+.github/workflows/ci.yml          CI: gitleaks, then npm run check:quick, on every push
+.claude/settings.json             the coding agent's permissions and hooks
+.claude/agents/                   reviewer.md and ui-check.md, the coding agent's two subagents
+.claude/skills/brand/SKILL.md     the brand skill: fonts, colors and tone
+.mcp.json                         the Playwright MCP server, which ui-check uses, with a browser that keeps nothing
+                                  from one start to the next
+shared/                           expected-revenue-cases.json, website-cases.json, settings-cases.json,
+                                  totals-cases.json, accent-cases.json and invoice-layout-cases.json, read by both
+                                  unit test suites, and invoice-designs.json and invoice-fonts.json, which both
+                                  sides draw invoices from: the designs' sizes, places, fonts and colors, and the
+                                  fonts' character widths, and copilot-tools.json, the Copilot's tools: each one's
+                                  name, purpose, arguments, route and whether it's a change, which the backend sends
+                                  the model and the browser checks each call against (J23)
 scripts/
-  setup.mjs                       shared setup, used by the scripts below that start things, Node built-ins only
-  dev.mjs                         npm run dev and npm run dev:local
-  start.mjs                       npm start
+  setup.mjs                       shared setup, used by the scripts below that start things, Node built-ins only. It also
+                                  gives the local commands an environment without the Supabase settings (C9)
+  dev.mjs                         npm run dev
+  start.mjs                       npm start: reads .env, builds the frontend, runs the shared app on this computer
   test.mjs                        npm test
+  check.mjs                       npm run check and npm run check:quick
+  e2e.mjs                         npm run e2e: chosen end-to-end tests only
+  checks.mjs                      runs the layers behind all three, side by side where it can, and prints one summary
   data.mjs                        npm run seed and npm run empty
-  test-plan.mjs                   how npm test shares out the machine, and where each worker's servers are
+  test-plan.mjs                   how npm test shares out the machine, and which ports each run's slot, its workers and the turns use
+  test-runs.mjs                   lets the test runs on one computer share it: slots, the two turns to go and their queue, who's busy, and the speed tests' turn
   test-servers.mjs                starts one backend and one Vite server for each Playwright worker
   test-report.mjs                 turns what each test runner wrote into the summary that ends npm test
-  setup.test.mjs, test-plan.test.mjs, test-report.test.mjs
+  agent-check-on-stop.mjs         the coding agent's hook that runs npm run check:quick when it finishes a turn
+  agent-guard-env.mjs             the coding agent's hook that stops any edit to .env
+  agent-guard-uv.mjs              the coding agent's hook that stops python and pip run without uv
+  agent-guard-read-only.mjs       the reviewer's hook that lets its shell run only commands that read
+  agent-guard-playwright-folder.mjs   ui-check's hook that keeps the files it saves in .playwright-mcp/
+  agent-hooks.mjs                 what those five hooks decide
+  setup.test.mjs, start.test.mjs, test-plan.test.mjs, test-runs.test.mjs, test-report.test.mjs, agent-hooks.test.mjs,
+  vite-watch.test.mjs
 backend/accountable/
-  main.py                         app, trusted hosts, JSON-only check, security headers, startup, routers, the built frontend
-  db.py                           SQLite or Postgres engine, metadata, foreign keys, write lock, migrations on start
-  auth.py                         token check, the signed-in person, the test sign-in stand-in
-  users.py                        the users table, names and initials, GET /api/me
-  cli.py                          seed and empty commands
-  migrations/                     Alembic, with batch mode on
+  main.py                         app, trusted hosts, the sign-in check, JSON-only check, startup, the list of areas
+                                  with each one's routes, messages, search kinds and holds, and the built frontend in
+                                  the shared app
+  settings.py                     which copy runs, from DATABASE_URL, SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (C8),
+                                  and the Copilot's OPENROUTER_API_KEY, OPENROUTER_MODEL and, for tests, OPENROUTER_BASE_URL
+  db.py                           engine for SQLite or Postgres, metadata, foreign keys, write lock, migrations on start
+  auth.py                         the token check, the signed-in person and GET /me, and the local copy's sign-in routes
+  users.py                        the users table, names and initials, and the made-up teammates (U13)
+  who.py                          who added and last changed, for every area: the columns a record's table keeps, the
+                                  values a save writes, and the names and times in replies (U10)
+  api.py                          what every area's API shares: the base request model and its checks on what's sent,
+                                  the field types and request parameters, the errors shown beside a field, and a
+                                  route that reads JSON numbers with every digit sent
+  search.py                       the top bar's search, GET /search: the check on the text, one query over the kinds
+                                  each area gives it, the order, the limit of 5 and the counts (K1 to K8)
+  sample.py                       what every area's sample data shares: the time a sample record was put down at, and
+                                  which made-up teammate added it and which last changed it (U14)
+  holds.py                        what holds a deal or an organization from being deleted: the Hold each area gives,
+                                  the counts for the delete dialog and the refusal (D4)
+  months.py                       the last 12 months, which every area's charts by month show
+  cli.py                          seed and empty commands, for the local copy only, across every area: each area's
+                                  sample data in order, its records counted, and every table but the people's and
+                                  the settings' wiped, in the order their foreign keys allow
+  migrations/                     Alembic, with batch mode on. 0006 adds number_counters, 0007 bills, 0008 quotes
+                                  and quote_lines, 0009 the invoices tables, company_logo, and the design and accent
+                                  color settings, and 0010 each invoice's issue_order
   crm/
-    tables.py                     SQLAlchemy Core tables
-    schemas.py                    Pydantic request and reply models
+    tables.py                     SQLAlchemy Core tables, and RECORDS, the ones seed and empty count
+    schemas.py                    the CRM's Pydantic request and reply models, and the messages for its fields
     rules.py                      stage-change rules, usual probabilities, expected revenue
     timeline.py                   merged timelines and last-activity queries
+    search.py                     what the top bar's search looks for in the CRM: organizations, contacts and deals
     sample_data.py                sample records, dated from a given day
-    routers/                      meta, organizations, contacts, deals, activities, dashboard, search
+    routers/                      meta, organizations, contacts, deals, activities, dashboard
+  products/                       the price list (G1 to G12), which never imports crm/
+    tables.py                     the products table, and RECORDS
+    schemas.py                    its request and reply models, and the messages for its fields
+    router.py                     the products routes and their queries
+    search.py                     what the top bar's search looks for among products: active ones only
+    sample_data.py                the sample products, dated from a given day
+  company/                        the company settings (B1), the one area every other can import
+    tables.py                     the company_settings, company_logo and number_counters tables
+    schemas.py                    the settings' request and reply models, their checks, and the messages for their fields
+    router.py                     GET and PATCH /settings, and their queries
+    documents.py                  for quotes and invoices: the settings as saved, the logo, and the next number with its count (B15)
+    tax.py                        for quotes and invoices: a line's amount, the subtotal, the tax and the total, and
+                                  the quantity's type and limits (B16, B17)
+    logo.py                       the logo's check, with Pillow: a real PNG or JPEG within B21's limits
+    sample_data.py                the sample company (B12), with its design, accent color and logo
+    sample-logo.png               the sample company's made-up logo
+  quotes/                         quotes (Q5 to Q37), which imports only crm/tables.py, crm/rules.py, products/tables.py
+                                  and company/
+    tables.py                     the quotes and quote_lines tables, RECORDS, and the hold a quote has on its deal
+    schemas.py                    its request and reply models, and the messages for its fields
+    router.py                     the quotes routes and their queries: adding, saving, sending, accepting, declining
+                                  and copying, and the PDF's route
+    document.py                   a quote as its page and its PDF show it, which router.py and pdf.py both use
+    pdf.py                        the quote's PDF, drawn with fpdf2 (Q30 to Q32), and the paper colors
+    fonts/                        Instrument Sans and JetBrains Mono as static TTF files, with their OFL licences, for
+                                  the PDF
+    sample_data.py                the sample quotes, built from the sample products and deals, dated from a given day
+  invoices/                       invoices and payments (V1 to V31), which imports crm/tables.py, products/tables.py
+                                  and company/
+    tables.py                     the invoices, invoice_lines and payments tables, RECORDS, and HOLDS for main.py
+    schemas.py                    request and reply models, and the messages for their fields
+    figures.py                    what an invoice shows as, its days late and what's owed (V3), with today passed in
+    routers/                      invoices (with drafts, issuing and voiding), payments, pdf and money
+    characters.py                 which characters invoices can show, from invoice-fonts.json, and the words for those they can't
+    fonts.py                      writes shared/invoice-fonts.json from the font files, with uv run -m accountable.invoices.fonts
+    layout.py                     where everything goes on each page, as layout.ts does it, from invoice-designs.json
+    pdf.py                        draws a laid-out invoice with ReportLab
+    fonts/                        Instrument Sans, Instrument Serif and JetBrains Mono as TTF files, and their OFL
+    sample_data.py                the sample invoices and payments, dated from a given day
+  bills/                          the bills from suppliers (E1 to E24), a later area
+    tables.py                     the bills table, its Hold on the supplier organization, and RECORDS
+    schemas.py                    its request and reply models, the six categories, its checks, and the messages for
+                                  its fields
+    router.py                     the bills routes, the figures for bills' row of the Money section, and their queries
+    sample_data.py                the sample suppliers and their bills, dated from a given day
+  copilot/                        the Copilot (J1 to J25), which imports no area and holds no database connection
+    router.py                     GET /copilot and POST /copilot/chat: the check on the conversation (J25) and the
+                                  errors in J19 and J20
+    openrouter.py                 the request to OpenRouter, with the standard library, and reading its reply and errors
+    instructions.py               the model's instructions (J18), with today and the person's name
+    tools.py                      reads shared/copilot-tools.json, and gives the model each tool without the keys only
+                                  the browser uses
 backend/tests/
+frontend/index.html               the page, with a short script that applies the saved theme before anything draws
 frontend/src/
-  main.tsx, App.tsx, styles.css   styles.css holds every color token, for both modes
-  lib/                            fetch client, the Supabase session, money and date formatting, the theme
-  components/                     Shell, SignIn, SearchBox, UserMenu, DataTable, RecordPicker, ConfirmDelete, LoadFailed, Chip and others
+  main.tsx, App.tsx, styles.css   styles.css holds every color, as light and dark tokens. App.tsx puts
+                                  the areas together, the dashboard's one Money section included
+  test-utils.tsx, test-setup.ts   the unit tests' helpers, and test-supabase.ts, which stands in for Supabase's client
+  lib/                            fetch client, session, query defaults, money in dollars and in cents, reading a typed
+                                  price, date formatting, useToday, validation, files.ts for a file's bytes as base64
+                                  and a picture's size,
+                                  the saved theme, and for every area's records and forms: records.ts, with who added and
+                                  changed a record and the hooks that save and delete one, saveErrors.ts, which shows a
+                                  save's errors beside its fields, useCloseIfUnreadable.ts, and notify.ts, which
+                                  shows messages and keeps each to its session
+  components/                     Shell, SignIn, UserMenu, DataTable, RecordPicker, LoadFailed, Chip and others,
+                                  Confirm: the dialog that asks before anything that can't be undone, which
+                                  ConfirmDelete builds on, RecordLayout: a record page's header, panels, the panels
+                                  other areas add and who added and changed it, and Search: the top bar's search box,
+                                  which knows nothing about any area's records. DataTable and RecordLayout's header
+                                  take a row's or a page's own button and Delete together, and DataTable says what
+                                  a filter leaves out
+    charts/                       what any area's chart can use: ChartTooltip, useSize, and the axes' text and the top
+                                  of a money axis
   crm/
-    queries.ts, deals.ts, Timeline.tsx
+    queries.ts, deals.ts, Timeline.tsx, searchGroups.tsx and others
     forms/                        organization, contact, deal and activity forms
     board/                        Board, Column, DealCard
-    charts/                       RevenueChart, DealsWonChart, SalesFunnel, PipelineBand
+    charts/                       RevenueChart, DealsWonChart, SalesFunnel, PipelineBand, and their geometry
     pages/                        one file per screen
-e2e/                              people.json holds the test sign-in's made-up people
-data/                             created on first run, the *.db file is git-ignored
+  products/                       the price list, which never imports crm/
+    queries.ts, ProductForm.tsx, searchGroups.tsx
+    pages/                        Products and Product
+  company/
+    SettingsPage.tsx              the Company settings page and its form
+    settings.ts                   the settings' type, reading and saving them, and the form's checks
+    tax.ts                        the sums on quotes and invoices, as tax.py does them, and reading a quantity
+    DocumentsPanel.tsx            the Documents panel: design, accent color, logo, and the preview App.tsx gives it
+    documentPreview.ts            the look the panel's sample is drawn in, and the type of the drawing App.tsx hands the page
+    accent.ts                     the accent color's check (B20)
+  quotes/                         quotes, which imports only crm/queries.ts, crm/deals.ts, products/queries.ts and
+                                  company/
+    queries.ts                    the quotes' types, reads and saves
+    status.ts                     the statuses, a sent quote's expiry from today, their chips, and the figures above
+                                  the Quotes table
+    QuoteDocument.tsx             the quote document, as the preview draws it
+    QuoteForm.tsx                 a draft's form and its lines, the preview as it's typed, and taking a save's reply
+    StatusChip.tsx                a quote's status as a chip
+    panels.tsx                    the Quotes panels on a deal's and an organization's page
+    dialogs.tsx                   the deal picker for New quote, and the dialogs for Mark as sent, Accept and Decline
+    pages/                        Quotes and Quote
+  invoices/                       invoices and payments, which imports crm/queries.ts, crm/deals.ts, products/queries.ts
+                                  and company/
+    queries.ts, DraftForm.tsx, PaymentForm.tsx, panels.tsx, status.ts, InvoiceChip.tsx
+    characters.ts                 which characters invoices can show, as characters.py says
+    layout.ts                     where everything goes on each page, as layout.py does it
+    InvoicePreview.tsx            draws laid-out pages as SVG, for an invoice and for the settings' sample
+    MoneySection.tsx              InvoicesMoney, invoices' row of the dashboard's Money section, above bills'
+    charts/                       HowLate and PaymentsChart
+    pages/                        Invoices and Invoice
+  bills/                          the bills from suppliers, a later area
+    queries.ts                    its types, reads and saves, the Money figures, and marking a bill paid and unpaid
+    categories.tsx                the six categories in order, with their labels, colors and round swatch
+    status.tsx                    unpaid, overdue and paid from today, their chip, and the paid date's checks
+    BillForm.tsx, MarkPaidDialog.tsx, DeleteBill.tsx, and BillsPanel.tsx, an organization's bills
+    charts/                       MoneySection, with BillsMoney, bills' row of the Money section, DueTimeline and
+                                  SpendingChart, and StackSegment, which draws a segment of a stacked column for
+                                  both and keeps a small one tall enough to see
+    pages/                        Bills and Bill
+  copilot/                        the Copilot, which imports only lib/ and components/
+    CopilotButton.tsx             the top bar's button
+    CopilotPanel.tsx              the panel: the conversation, tool rows, the box, Stop and New conversation
+    ConfirmCard.tsx               the card that asks before a change (J10)
+    Copilot.tsx                   holds the conversation and whether the panel is open, for the top bar
+    conversation.ts               the conversation's state and its steps: asking the backend, running tools, stopping
+    tools.ts                      runs a tool from shared/copilot-tools.json through lib/api.ts, with its filters and
+                                  trimming (J24), and the words for its row and its card
+frontend/dist/                    the built frontend, from npm start and Render, git-ignored
+e2e/                              the end-to-end tests, and fake-openrouter.ts, the stand-in for OpenRouter that
+                                  answers from a script, run by a worker fixture on the port the test servers point
+                                  the worker's backend at
+data/                             the local copy's database and what it needs to sign its own tokens, created on first
+                                  run and git-ignored
 ```
 
-`crm/` holds everything specific to the sales CRM, on both sides, so a later business area gets a folder beside it. `crm/` can import `db.py`, `auth.py` and `users.py`, but none of them imports `crm/`. Sign-in and people aren't part of the CRM, so `auth.py` and `users.py` sit beside `db.py`. Search covers CRM records, so its router lives in `crm/`. Only `main.py`, `cli.py` and the migrations name `crm/`. The dashboard's figures and funnel live in its router.
+### Layout rules
+
+Accountable will grow from a sales CRM into a Business OS, including ERP, so the layout leaves room for the next business area and adds nothing else. `backend/tests/test_layout.py` and `frontend/src/layout.test.ts` enforce the rules a test can check.
+
+- **Each business area has a folder of its own, on both sides.** `crm/` holds everything specific to the sales CRM, and `products/` the price list. A later area gets a folder beside them with its own tables, routes and pages: quotes, invoices and bills have theirs, in `quotes/`, `invoices/` and `bills/` on both sides. What areas share comes from the top level.
+- **Imports between areas go one way.** `crm/`, `products/` and `company/` are the first areas, and import no other area but `company/`, so `crm/` never imports `products/`, and neither ever imports a later area. A later area builds on them, and may import only these of theirs: on the backend, `crm/tables.py` and `products/tables.py`, for foreign keys and reads, and `crm/rules.py`, so a deal changes stage the one way however it's asked for, such as when a quote is accepted; on the frontend, `crm/queries.ts` and `products/queries.ts`, for their types and reads, and `crm/deals.ts`, such as which stages are open. Any area may import `company/`. Later areas never import each other.
+- **A later area shows its records on the CRM's pages through `App.tsx`,** never by changing the CRM's queries or replies. A deal's quotes come from the quotes area's own route, such as `/api/quotes?deal_id=7`, in a panel the quotes area gives `App.tsx`, which hands it to the deal's page (R7). The dashboard takes sections the same way (H10). So an organization's bills come from `/api/bills?organization_id=7`, in the Bills panel, a deal's invoices from `/api/invoices?deal_id=7`, in the Invoices panel, and the Money section's two rows from `/api/invoices/money` and `/api/bills/dashboard`, never from `/api/dashboard`. Every area's routes start with words of their own after `/api`, which `backend/tests/test_layout.py` checks, so `main.py` can give a field error the right area's messages.
+- **A later area's record can hold a deal or an organization** (D4). The area says which of its columns hold one, as a `Hold`, and `main.py` hands every area's holds to the CRM's delete routes through the app, so the CRM never names the area. Quotes give one, on `quotes.deal_id`, with the word `quote`, invoices two, on `invoices.deal_id` and `invoices.organization_id`, with the word `invoice`, and bills one, on `bills.organization_id`, with the word `bill`.
+- **`company/` holds the company settings, on both sides.** It's an area beside `crm/` and `products/`, called `company/` because the backend's `settings.py` already decides which copy runs. It imports only the top level, and never another area. It isn't at the top level because not every area needs it: the CRM and products don't. It's the one area every other can import: later areas that need the company's details, such as quotes and invoices, can import it. `company/documents.py` gives them the settings as saved and each document's next number, and `company/tax.py` and `company/tax.ts` the sums on their lines. The sample company is in `company/sample_data.py`, and the function that fills a new database fills it too.
+- **The top level holds only what every area needs.** Signing in and people are needed by every area, so `auth.py` and `users.py` sit there, and `users.py` holds the made-up teammates that any area's sample records are put down to. `sample.py` gives every area's sample data the same times of day and the same rule for which teammate added and last changed each record. `who.py` gives every area's record tables the same four columns, `created_at`, `updated_at`, `created_by` and `updated_by`, and what saves and replies do with them. `api.py` has the base request model and its checks, the field types such as names, emails, websites, ids, dollars and cents, and the errors shown beside a field. Each area keeps the messages for its own fields, and `main.py` hands the error handler the messages of the area whose route a request reached, from the words the route starts with. Two areas can each have a field of one name with different rules: the CRM's activities need a description, and a product's is optional. The top bar's search spans every area, so `search.py` sits at the top level too: it runs the one query and puts the results in order, and each area's own `search.py` says what to look for in its tables. `holds.py` lets any area's records hold a deal or an organization (D4), and `months.py` gives every area's charts by month the same 12 months. An area can import any of these, but they never import an area, so `main.py` passes `db.py` the function that fills a new database, passes `search.py` each area's kinds and puts each area's holds on the app. `main.py` keeps one list of areas, each with its routers, its fields' messages, its search kinds and its holds, so a later area joins with one entry. Only `main.py`, `cli.py` and the migrations name an area's folder.
+- **The Copilot has a folder of its own, on both sides, and isn't a business area.** It owns no records and no tables. It reaches every area only through the API, by address, so `copilot/` imports no area on either side, and no area imports it. On the backend it imports only the top level, and never `db.py`. `main.py` lists its router beside the areas', under the words `/api/copilot`. On the frontend, `App.tsx` hands its button and panel to the shell.
+- **One database setup.** All tables share one `metadata` and one migration history, and anything specific to SQLite or Postgres stays in `db.py` and the migrations. There's no raw SQL, check constraints included, apart from turning on row-level security in the migrations, which SQLAlchemy can't say.
+- **A router file holds its routes and their queries.** The dashboard's figures and funnel live in its router. `products/`, `company/`, `quotes/` and `bills/` each have one router, so it's `router.py` in their folder, with no folder around it. `invoices/` has four, so they're in `invoices/routers/`, as the CRM's are in `crm/routers/`. In `crm/`, a module outside `routers/` exists only because several files use it, as `quotes/document.py` does, which the router and the PDF both use, and each area's `search.py` exists because the top-level `search.py` needs it.
+- **How invoices look is split between `company/` and `invoices/`.** The choice of design, the accent color and the logo are company settings, so quotes could use them later, and `company/` keeps and checks them. Drawing the designs is the invoices area's, in `invoices/layout.py`, `invoices/pdf.py` and `invoices/layout.ts`. The Company settings page shows the sample invoice through a component `App.tsx` hands it, so `company/` never imports `invoices/`.
+- **`components/` and `lib/` hold only what any area could use.** Anything that knows about deals or contacts goes in `crm/`, and anything that knows about products in `products/`. The search box is in `components/` and knows nothing about records: each area's `searchGroups.tsx` says what its results look like, and `App.tsx` hands them to the box and the box to the shell. `App.tsx` also gives the shell its sections, and the CRM's pages the panels and sections later areas add. What any area's chart needs, such as its tooltip and the axes' text, is in `components/charts/`, and the CRM's charts and their geometry stay in `crm/charts/`. A record page's layout, who added and last changed a record, the hooks that save and delete records, the checks on a form's fields and a save's errors shown beside them are in `components/` and `lib/`, so `products/` and any later area's pages and forms use the same ones. Among the top-level files, `components/` and `lib/`, only `App.tsx` names an area's folder, `company/` included, which it names for the Company settings route. The menu opens the page by its address, so `components/` doesn't name `company/`.
+- **Only `lib/api.ts` talks to the backend,** so every reply gets the same error handling, **and only `lib/session.ts` talks to Supabase.** **Messages go through `lib/notify.ts`,** so each stays with its session (U5). ESLint refuses `toast` from Sonner anywhere else but the tests.
+- **No extra layers.** No service or repository classes, base classes, generic routers that build routes for each record, or a folder per record type. Split a file when it's become hard to work in, not before.
+- **Tests stay flat for now.** Nothing imports them, so moving them later costs nothing.
 
 ## Libraries
 
-Versions were checked on 2026-10-31. All of them accept React 19.3, and Tailwind's Vite plugin and Vitest both accept Vite 8. Several are recent major versions, so check their current docs when building rather than relying on memory, especially TanStack Table 9, React Router 8, Vite 8, Vitest 5 and Zod 4.
+Versions were checked on 2026-10-31, and fpdf2's and pypdf's on 2026-11-05. All of them accept React 19.3, and Tailwind's Vite plugin and Vitest both accept Vite 8. Several are recent major versions, so check their current docs when working on them rather than relying on memory, especially TanStack Table 9, React Router 8, Vite 8, Vitest 5 and Zod 4.
 
 | Job | Library |
 |---|---|
 | UI, build | React 19, Vite 8 |
 | Pages | React Router 8 |
 | Server data | TanStack Query 5 |
-| Tables | TanStack Table 9 |
+| Tables | TanStack Table 9, kept behind `DataTable` |
 | Charts | Recharts 3 |
 | Drag and drop | `@dnd-kit/core` 6 |
-| Dialogs | Radix UI |
+| Dialogs and the menu | Radix UI |
 | Searchable pickers | `cmdk` with Radix Popover, because Radix has no combobox |
 | Styling | Tailwind CSS 4, with the brand as theme tokens |
 | Forms | React Hook Form 7, Zod 4, `@hookform/resolvers` to connect them |
 | Dates | date-fns |
 | Messages | Sonner 2 |
-| Icons | The chosen design's own icons in `components/Icon.tsx`, and lucide-react for any it doesn't show |
+| Icons | The design reference's own icons in `components/Icon.tsx`, and lucide-react for any it doesn't show |
 | Fonts | `@fontsource-variable/instrument-sans`, `@fontsource/instrument-serif`, `@fontsource-variable/jetbrains-mono` (OFL-1.1, the font files ship in the packages) |
 | Running both servers | concurrently |
-| Signing in, in the browser | `@supabase/supabase-js` 2 |
+| Signing in, in the browser | `@supabase/supabase-js` 2, in the shared app only |
 | Backend | FastAPI, Uvicorn, SQLAlchemy Core, Alembic, Pydantic |
-| Postgres driver | psycopg 3 |
-| Checking tokens | PyJWT, with its `crypto` extra for Supabase's signing keys |
+| Postgres | psycopg 3, SQLAlchemy's driver for it |
+| PDFs | ReportLab 5 for invoices, with Pillow for the logo, and fpdf2 2.9 for quotes, which brings fontTools and Pillow |
+| Checking tokens | PyJWT, with `cryptography` for Supabase's signing keys |
 | Frontend tools | `typescript`, `@vitejs/plugin-react`, `@tailwindcss/vite` |
-| Test tools | Vitest, `@testing-library/react`, `@testing-library/dom`, `@testing-library/user-event`, `jsdom`, `pytest`, `httpx`, `@playwright/test` |
+| Test tools | Vitest, `@vitest/coverage-v8`, `@testing-library/react`, `@testing-library/dom`, `@testing-library/user-event`, `jsdom`, `pytest`, `pytest-cov`, `httpx`, `pypdf` 6, `@playwright/test` |
+| Code checks | Prettier, ESLint 9 with `typescript-eslint`, `eslint-plugin-react-hooks` and `eslint-plugin-jsx-a11y`, ruff, ty, gitleaks, lefthook for the git hook, GitHub Actions for CI |
 
-Sign-in added the three new libraries, and the plan makes the case for each: supabase-js, because signing in, renewing the session and signing out by hand would repeat what it already does; psycopg, because SQLAlchemy needs a driver to reach Postgres; and PyJWT, because checking a token's signature needs a JWT library, and asking Supabase about every request instead would add a trip across the internet to each one. Check their current docs when building.
-
-Alembic is here because people will have real data in the database from day one, and later features will change the tables. Without migrations, the only way to pick up a new column would be a reset that wipes that data. Migrations run by themselves when the backend starts.
-
-## API
-
-All routes are under `/api` and use JSON. Every route needs a valid token (U7): without one it returns 401 with "Sign in first.", and when the backend can't fetch Supabase's keys it returns 503. Validation errors return 422 with a message per field, and a missing record returns 404. An id that couldn't be a record, such as one too large for SQLite, is a validation error, and so is text with no valid encoding.
-
-| Method and path | Purpose |
-|---|---|
-| `GET /me` | The signed-in person's id, name, email and initials |
-| `GET /search?q=` | Up to 5 matching organizations, contacts and deals, with each group's full count |
-| `GET /meta` | Stages in order with usual probabilities, statuses, activity types |
-| `GET /organizations` | All rows, with contact count, open deal count, open value, last activity |
-| `POST /organizations` | Add |
-| `GET /organizations/{id}` | One record with its contacts and deals |
-| `PATCH /organizations/{id}` | Edit the fields sent |
-| `DELETE /organizations/{id}` | Delete |
-| `GET /organizations/{id}/delete-impact` | The counts for the delete dialog |
-| `GET /organizations/{id}/timeline?limit&offset` | Timeline |
-| `/contacts`, `/contacts/{id}` and so on | The same set of routes |
-| `/deals`, `/deals/{id}` and so on | The same set of routes |
-| `POST /deals/{id}/move` | Body: `stage`, `before_deal_id` (null for the end of the column). Returns the deal and what else changed. |
-| `POST /activities` | Add, with `contact_id` or `deal_id` |
-| `PATCH /activities/{id}` | Edit, including marking a follow-up done |
-| `DELETE /activities/{id}` | Delete |
-| `GET /dashboard` | Everything on the dashboard, in one reply |
-
-The list routes return every row, and the table does its searching, sorting and paging in the browser. At these limits that's small and quick, and it makes typing in the search box feel instant.
-
-Organizations, contacts, deals and activities in every reply carry `created_at`, `created_by_name`, `updated_at` and `updated_by_name`, with a blank name for records nobody added, which the frontend shows as "Sample data".
-
-Outside `/api`, when `frontend/dist` exists, FastAPI serves the built frontend: its files by name, and `index.html` for any other address, so every address in the app opens it (N2). `npm run dev` leaves that to Vite.
-
-A timeline merges activities and stage changes in the backend, removes duplicates and sorts them newest first. Each entry says what it is, so the frontend can show the right controls: stage-change entries have no Edit or Delete.
-
-## Frontend
-
-- **Data:** TanStack Query holds all server data, and it refetches when the window regains focus. After any write, invalidate everything. With a small team and this little data, that's still simple and hard to get wrong. Other people's changes show when the window regains focus, or on a refresh.
-- **Today:** the page can stay open for days, so anything on screen that depends on the date uses `useToday`, which checks the clock every minute and whenever the window is used again. The dashboard reads its figures again when the day changes.
-- **Sign-in:** one supabase-js client holds the session. The fetch client adds its access token to every request, and a 401 signs out in this browser and shows the sign-in screen. Signing out clears TanStack Query's cache, so the next person to sign in on this browser sees nothing of the last one's screens.
-- **Settings:** Vite reads `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from the environment and builds them into the app. The publishable key is meant to be public. `DATABASE_URL` never reaches the frontend.
-- **Themes:** the mode is a `data-theme` attribute on the page's root element, and `styles.css` gives every color token a light value and a dark one, in one place. Components, charts and messages only ever name tokens, never a color, so nothing else knows which mode is showing. Shadows and the dialog backdrop are tokens too. The dark values also set the browser's `color-scheme`, so scrollbars and the browser's own controls, such as date pickers, turn dark with the rest. A small script in `index.html` reads the remembered choice before the page first paints, which is what stops the flash of light mode (N8). The choice is stored under `accountable-mode` as `light`, `dark` or `system`, and anything else counts as light. For System, the script and the app read the `prefers-color-scheme` media query, and a listener on it changes the theme the moment the device's setting does (N7). This needs no new dependency.
-- **Instant updates:** only the pipeline move and the follow-up tick update the screen before the server replies, and both roll back on failure.
-- **Board figures:** worked out in the browser from the deals list, so they change as a card lands. They use the same formula as the backend, with a unit test on each side using the same cases.
-- **Dragging:** a 6px move starts a drag, so a click still opens the deal. Keyboard dragging comes from dnd-kit's keyboard sensor. Cards are memoized to stay smooth at 500 deals. Columns aren't virtualized, because that conflicts with dropping a card anywhere. Each column is a droppable, and the board has one draggable that's pointed at a card as it's picked up. While a card is dragged, the others slide apart around a pale slot showing where it will land, and the gap closes behind it. The dragged card's own hidden place doesn't move, so a column whose cards fit never gets room to scroll during a drag. `@dnd-kit/sortable` was dropped: its per-card hooks re-render every card each time a drag crosses a card, which took 241ms at 500 deals. The longest task on this board is about 70ms to 180ms, slowest on the first drags after loading.
-
-## Deployment
-
-Accountable runs on Render's free plan as one web service, described by `render.yaml` at the root, and answers at the `onrender.com` address Render gives it.
-
-- **Build:** install the Node packages, build the frontend, and run `uv sync --frozen`. Vite builds `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` into the frontend at this step, so Render needs them at build time as well as when running. The runtime has to provide both Node 24 and uv. The plan confirms which of Render's runtimes does, or installs uv in the build.
-- **Start:** one Uvicorn process on all addresses, at the port Render gives in `PORT`. The migrations run as the backend starts, as they do everywhere else, and a new database gets the sample data (M1). FastAPI serves the built frontend and the API from the one address.
-- **Settings:** `DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are listed in `render.yaml` with `sync: false`, so Render asks for their values when the service is first set up and the file holds none. Render only asks the first time, so a setting added later is entered by hand in Render's dashboard. `TZ`, the team's time zone, isn't secret, so `render.yaml` sets it to `America/Chicago`.
-- **Deploys:** Render deploys `main` each time CI passes on it.
-- **Asleep when idle:** Render's free plan stops a service after 15 minutes with no visits, and the next visit waits about a minute while it starts again, behind a loading page Render shows.
-
-`npm start` runs the same build and start on this computer, at `http://localhost:8765`, so the built app can be checked against Supabase before a merge (C8).
+- **Fonts:** the brand skill says Google Fonts. The npm packages hold the same fonts, so they look the same and work offline (C2).
+- **Drag and drop:** `@dnd-kit/core` was last released in December 2024, though it's still by far the most used, at about 40 million downloads a week. Its successor, `@dnd-kit/react`, is active but was still at 0.5.3 when checked. Accountable uses the stable package, whose React range covers React 19.
+- **Two TypeScripts:** the type check uses TypeScript 7, from `frontend/`. `typescript-eslint` can't read TypeScript 7 yet, because it has no JavaScript API, so the root has TypeScript 6.0 for ESLint alone. When `typescript-eslint` supports 7, the root one goes.
+- **ESLint 9:** `eslint-plugin-jsx-a11y` doesn't support ESLint 10 yet.
+- **Migrations:** Alembic is here because people have real data in the database, and later features will change the tables. Without migrations, the only way to pick up a new column would be a reset that wipes that data. Migrations run by themselves when the backend starts, on both databases.
+- **Sign-in and Postgres:** these three came with sign-in. `@supabase/supabase-js` is Supabase's own client, and handles signing in, keeping the session and renewing the token, which would otherwise be hand-written against Supabase Auth's API. psycopg is what SQLAlchemy needs to reach Postgres at all. PyJWT checks token signatures against Supabase's public keys, which isn't something to hand-roll.
+- **PDFs for invoices:** ReportLab is the most used Python library for making PDFs, under a BSD licence. It and Pillow install from uv as wheels, with nothing for the system to provide, so they run on Render's native Python runtime. WeasyPrint, which turns HTML into PDF, would need Pango from the system, so it can't. Pillow also checks the logo (B21), so it isn't a second new library. The fonts the PDFs carry are the app's own three, as TTF files under the OFL in `invoices/fonts/`, since the npm packages hold only web fonts.
+- **The Copilot adds no library.** The backend calls OpenRouter's chat completions API, which takes tools in the same shape as OpenAI's, with Python's standard library, rather than OpenAI's or OpenRouter's SDK, because it makes one kind of request. The browser runs the conversation with React state and `lib/api.ts`, rather than an AI SDK, because the steps are few and the tools are calls the app already makes. The panel's icon comes from lucide-react.
+- **pypdf:** for the tests only. They read a PDF's text back to check its figures, and a cut-down font stores glyph numbers, so it takes a reader that follows the font's map back to letters. Pure Python, with no dependencies, under a BSD licence.
+- **Fonts in the shared app:** the same Fontsource files are built into `frontend/dist`, so the shared app loads nothing from outside its own address but Supabase.
+- **PDFs for quotes:** fpdf2 makes the quotes' PDFs in the backend. It and everything it needs install from wheels with uv, with no system packages, so it runs on Render's native Python runtime, unlike WeasyPrint, which needs Pango from the system. It draws text as plain text unless asked for its HTML or markdown, which the quotes area never uses, so nothing typed is read as markup (Q32). It embeds TrueType fonts, and Fontsource ships the brand fonts as WOFF2 for the browser, so the backend keeps its own static TTF copies in `quotes/fonts/`, from the families' own releases, Instrument Sans Regular and SemiBold and JetBrains Mono Regular and Medium, with their OFL licences beside them. `pdf.py` lays out the lines itself rather than with fpdf2's tables, whose heading row can't take the band's rounded corners, and whose cells would need markdown to set a line's name above its description. It turns off fpdf2's `{nb}`, which would otherwise swap those letters in any typed text for the page count, and draws each page's foot once the pages are counted. Its licence is the LGPL, which asks nothing of an app that's run as a service rather than handed out. Quotes and invoices each have their own PDF library and their own copies of the fonts, in `quotes/fonts/` and `invoices/fonts/`, until the PDFs are brought together after the merges.

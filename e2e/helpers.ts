@@ -1,58 +1,34 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import { stackFor } from "../scripts/test-plan.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** This Playwright worker's own servers and database. */
-export const stack = stackFor(Number(process.env.TEST_PARALLEL_INDEX ?? 0), process.env.ACCOUNTABLE_DB!);
+/** This Playwright worker's own servers and database, in the ports this run holds. */
+export const stack = stackFor({
+  slot: Number(process.env.ACCOUNTABLE_TEST_SLOT),
+  worker: Number(process.env.TEST_PARALLEL_INDEX ?? 0),
+  database: process.env.ACCOUNTABLE_DB!,
+});
 const stackEnv = { ...process.env, ACCOUNTABLE_DB: stack.database };
 
 export const API = "/api";
 
-/** The made-up people the test sign-in knows, and their made-up password. */
-export const PEOPLE: {
-  password: string;
-  people: { id: string; email: string; display_name: string | null }[];
-} = JSON.parse(readFileSync(path.join(ROOT, "e2e", "people.json"), "utf8"));
-export const ALEX = PEOPLE.people.find((person) => person.display_name === "Alex Rivera")!;
-export const JORDAN = PEOPLE.people.find((person) => person.display_name === null)!;
+/** Where the local copy keeps its token in the browser. */
+export const SESSION_KEY = "accountable-session";
 
-/** Signs in through the sign-in screen, which must be showing. */
-export async function signInOnScreen(page: Page, email: string) {
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(PEOPLE.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
-}
-
-/** Signs in through the sign-in screen, which must be showing, and returns the access token. */
-export async function signInThroughScreen(page: Page, email: string) {
-  await signInOnScreen(page, email);
-  return page.evaluate(() => {
-    const key = Object.keys(localStorage).find((name) => /^sb-.*-auth-token$/.test(name))!;
-    return JSON.parse(localStorage.getItem(key)!).access_token as string;
-  });
-}
-
-/** Headers for calling the API as one of the made-up people, signed in through the stand-in. */
-export async function signedInAs(request: APIRequestContext, email: string, base = "") {
-  const reply = await request.post(`${base}/test-auth/auth/v1/token?grant_type=password`, {
-    data: { email, password: PEOPLE.password },
-  });
-  if (!reply.ok()) throw new Error(`Signing in as ${email} failed: ${reply.status()}`);
-  return { Authorization: `Bearer ${(await reply.json()).access_token}` };
-}
+/** The made-up teammate each test starts signed in as, unless it says otherwise. */
+export const SIGNED_IN = { id: "teammate-alex-rivera", name: "Alex Rivera" };
 
 function database(command: "seed" | "empty") {
-  execFileSync("uv", ["run", "--no-sync", "python", "-m", "accountable.cli", command, "--yes", "--local"], {
+  execFileSync("uv", ["run", "--no-sync", "python", "-m", "accountable.cli", command, "--yes"], {
     cwd: ROOT,
     env: stackEnv,
     stdio: "pipe",
@@ -82,6 +58,35 @@ async function post<T>(request: APIRequestContext, route: string, data: unknown)
   return reply.json();
 }
 
+export type Teammate = { id: string; name: string; email: string; initials: string };
+
+/** The local copy's made-up teammates. Listing them needs no token. */
+export async function teammates(request: APIRequestContext): Promise<Teammate[]> {
+  const reply = await request.get(`${API}/local/teammates`);
+  if (!reply.ok()) throw new Error(`GET /local/teammates failed: ${reply.status()} ${await reply.text()}`);
+  return reply.json();
+}
+
+/** A token for the teammate with this id or name, or this email for one with no display name. */
+export async function tokenFor(request: APIRequestContext, teammate: string) {
+  const found = (await teammates(request)).find((each) => [each.id, each.name, each.email].includes(teammate));
+  if (!found) throw new Error(`The local copy has no teammate called ${teammate}`);
+  const { token } = await post<{ token: string }>(request, "/local/sign-in", { user_id: found.id });
+  return token;
+}
+
+/** Signs the page in as another teammate, as if they'd signed in earlier on this browser. Call it once the page is on the app. */
+export async function signInAs(page: Page, teammate: string) {
+  const token = await tokenFor(page.request, teammate);
+  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [SESSION_KEY, token]);
+  await page.reload();
+}
+
+/** Signs in on the local copy's sign-in screen, by choosing a teammate. */
+export async function chooseTeammate(page: Page, teammate: string) {
+  await page.getByRole("button", { name: teammate }).click();
+}
+
 export function addOrganization(request: APIRequestContext, name: string, values: object = {}) {
   return post<{ id: number; name: string }>(request, "/organizations", { name, ...values });
 }
@@ -90,7 +95,13 @@ export function addContact(request: APIRequestContext, name: string, organizatio
   return post<{ id: number; name: string }>(request, "/contacts", { name, organization_id, ...values });
 }
 
-type DealFields = { organization_id: number; main_contact_id: number; stage?: string; value?: number; close_date?: string };
+type DealFields = {
+  organization_id: number;
+  main_contact_id: number;
+  stage?: string;
+  value?: number;
+  close_date?: string;
+};
 
 export function addDeal(request: APIRequestContext, name: string, fields: DealFields) {
   return post<{ id: number; name: string }>(request, "/deals", {
@@ -106,6 +117,44 @@ export function addActivity(request: APIRequestContext, values: object) {
   return post<{ id: number }>(request, "/activities", values);
 }
 
+/** A product at $100.00 unless the values say otherwise. active: false archives it once it's added. */
+export async function addProduct(request: APIRequestContext, name: string, values: { active?: boolean } & object = {}) {
+  const { active = true, ...fields } = values;
+  const product = await post<{ id: number; name: string }>(request, "/products", {
+    name,
+    unit_price_cents: 10000,
+    ...fields,
+  });
+  if (!active) {
+    const reply = await request.patch(`${API}/products/${product.id}`, { data: { active: false } });
+    if (!reply.ok()) throw new Error(`Archiving ${name} failed: ${reply.status()} ${await reply.text()}`);
+  }
+  return product;
+}
+
+type BillFields = {
+  organization_id: number;
+  bill_number?: string;
+  bill_date?: string;
+  due_date?: string;
+  amount_cents?: number;
+  tax_cents?: number;
+  category?: string;
+  notes?: string;
+  paid_on?: string;
+};
+
+/** A software bill for $100.00, dated today and so due in 30 days, unless the values say otherwise. */
+export function addBill(request: APIRequestContext, values: BillFields) {
+  return post<{ id: number; bill_number: string; total_cents: number; paid_on: string | null }>(request, "/bills", {
+    bill_number: "INV-0001",
+    bill_date: isoDay(),
+    amount_cents: 10000,
+    category: "software",
+    ...values,
+  });
+}
+
 /** An organization, a contact and a deal, for tests that need one of each. */
 export async function addLinkedDeal(request: APIRequestContext, name: string, deal: Partial<DealFields> = {}) {
   const organization = await addOrganization(request, `${name} Ltd`);
@@ -118,9 +167,51 @@ export async function addLinkedDeal(request: APIRequestContext, name: string, de
   return { organization, contact, deal: added };
 }
 
+/** A deal by its name, such as one from the sample data. */
+export async function findDeal(request: APIRequestContext, name: string) {
+  const reply = await request.get(`${API}/deals`);
+  const deals: { id: number; name: string; stage: string; organization_id: number | null }[] = await reply.json();
+  const found = deals.find((deal) => deal.name === name);
+  if (!found) throw new Error(`No deal is called ${name}`);
+  return found;
+}
+
+/** A product from the price list by its name, such as one from the sample data. */
+export async function findProduct(request: APIRequestContext, name: string) {
+  const reply = await request.get(`${API}/products`);
+  const products: { id: number; name: string; unit_price_cents: number }[] = await reply.json();
+  const found = products.find((product) => product.name === name);
+  if (!found) throw new Error(`No product is called ${name}`);
+  return found;
+}
+
+export type QuoteLineFields = { product_id: number; quantity: number; unit_price_cents: number };
+
+/** A new draft on the deal, with these lines, for tests that need a quote in a given state. */
+export function addQuote(request: APIRequestContext, deal_id: number, lines: QuoteLineFields[]) {
+  return post<{ id: number; number: string }>(request, "/quotes", { deal_id, lines });
+}
+
+export function sendQuote(request: APIRequestContext, id: number) {
+  return post<{ id: number; number: string }>(request, `/quotes/${id}/send`, {});
+}
+
+/** A downloaded PDF's text, page by page with a form feed between, read back with pypdf. */
+export function pdfText(file: string) {
+  return execFileSync("uv", ["run", "--no-sync", "python", "backend/tests/pdf_text.py", file], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+}
+
 export async function chooseInPicker(page: Page, label: string, name: string) {
+  // Exact, or "Organization" would also find the top bar's search box.
   await page.getByRole("combobox", { name: label, exact: true }).click();
-  await page.getByRole("dialog").last().getByPlaceholder(/^Search /).fill(name);
+  await page
+    .getByRole("dialog")
+    .last()
+    .getByPlaceholder(/^Search /)
+    .fill(name);
   await page.getByRole("option", { name }).first().click();
 }
 
@@ -133,7 +224,9 @@ export function card(page: Page, name: string) {
 }
 
 export async function cardOrder(page: Page, stage: string) {
-  return column(page, stage).locator("[data-deal]").evaluateAll((cards) => cards.map((item) => item.getAttribute("data-deal")));
+  return column(page, stage)
+    .locator("[data-deal]")
+    .evaluateAll((cards) => cards.map((item) => item.getAttribute("data-deal")));
 }
 
 type Spot = { x: number; y: number };
@@ -165,6 +258,23 @@ export async function dropAtEnd(page: Page, name: string, stage: string) {
   await dragTo(page, name, { x: box.x + box.width / 2, y: box.y + box.height - 20 });
 }
 
+/**
+ * Moves a card, by dragging or with the keys, then waits until the server has saved
+ * that move. The board shows a move before it's saved, and waiting for the network
+ * to go quiet returns at once on a page that has already loaded. Moves are saved one
+ * at a time, in order, so this also means every earlier move is saved.
+ */
+export async function savedMove(page: Page, name: string, move: () => Promise<void>) {
+  const id = await card(page, name).getAttribute("data-deal-id");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" && new URL(response.url()).pathname === `/api/deals/${id}/move`,
+  );
+  await move();
+  const reply = await saved;
+  if (!reply.ok()) throw new Error(`Moving ${name} failed: ${reply.status()} ${await reply.text()}`);
+}
+
 /** Presses keys at a person's pace, so the board has drawn each step before the next. */
 export async function pressKeys(page: Page, ...keys: string[]) {
   for (const key of keys) {
@@ -187,7 +297,11 @@ export type AppCopy = {
 
 export function makeCopyFolder() {
   const folder = mkdtempSync(path.join(tmpdir(), "accountable-copy-"));
-  return { folder, database: path.join(folder, "copy.db"), remove: () => rmSync(folder, { recursive: true, force: true }) };
+  return {
+    folder,
+    database: path.join(folder, "copy.db"),
+    remove: () => rmSync(folder, { recursive: true, force: true }),
+  };
 }
 
 export function copyEnv(database: string, extra: Record<string, string> = {}) {
@@ -209,33 +323,21 @@ function trackedProcess(child: ChildProcess) {
   return { output: () => output, exited };
 }
 
-/** npm run dev:local, which never reaches Supabase, whatever .env holds. */
 export function runDevScript(env: NodeJS.ProcessEnv) {
-  const child = spawn(process.execPath, ["scripts/dev.mjs", "--local"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["scripts/dev.mjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   return { child, ...trackedProcess(child) };
-}
-
-/**
- * Opens a page of the copy signed in as Alex Rivera. Each start of a copy makes a new
- * signing key, so any session from an earlier start is cleared first, before the app
- * can send it and have it refused.
- */
-export async function openCopySignedIn(page: Page, address = COPY_URL, pathname = "/") {
-  // A blank page on the copy's address, made here, so nothing is asked of the copy itself.
-  const blank = `${address}/blank-for-clearing`;
-  await page.route(blank, (route) => route.fulfill({ contentType: "text/html", body: '<link rel="icon" href="data:,">' }));
-  await page.goto(blank);
-  await page.evaluate(() => localStorage.clear());
-  await page.unroute(blank);
-  await page.goto(`${address}${pathname}`);
-  await signInThroughScreen(page, ALEX.email);
 }
 
 export async function startCopy(database: string, extra: Record<string, string> = {}): Promise<AppCopy> {
   const { child, output, exited } = runDevScript(copyEnv(database, extra));
   const deadline = Date.now() + 60_000;
   while (!output().includes("Accountable is running at")) {
-    if (Date.now() > deadline || child.exitCode !== null) throw new Error(`The copy didn't start:\n${output()}`);
+    if (Date.now() > deadline || child.exitCode !== null) {
+      // Stopped like Ctrl+C, so a slow start doesn't leave servers on this worker's copy ports.
+      child.kill("SIGINT");
+      await exited;
+      throw new Error(`The copy didn't start:\n${output()}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return {
@@ -260,7 +362,7 @@ export function portIsOpen(port: number) {
 
 export function dataCommand(database: string, command: "seed" | "empty", extra: string[] = [], input?: string) {
   try {
-    return execFileSync("npm", ["run", "--silent", command, "--", "--local", ...extra], {
+    return execFileSync("npm", ["run", "--silent", command, "--", ...extra], {
       cwd: ROOT,
       env: copyEnv(database),
       input: input ?? "",
@@ -314,25 +416,30 @@ export async function holdOver(page: Page, name: string, spot: Spot) {
   await page.mouse.move(spot.x, spot.y + 1);
 }
 
-type ThemeName = "Light" | "Dark" | "System";
+type DraftLine = { product_id: number; quantity?: number; unit_price_cents?: number; description?: string | null };
+type Invoice = { id: number; number: string | null; total_cents: number; owed_cents: number };
 
-/** Chooses a theme from the user menu. */
-export async function chooseTheme(page: Page, theme: ThemeName) {
-  await page.getByRole("button", { name: "Your account" }).click();
-  await page.getByRole("menuitemradio", { name: theme }).click();
-  await expect(page.getByRole("menu")).toHaveCount(0);
+/** A draft on a won deal, with its Bill to filled in from the deal (V4, V5). */
+export function startInvoice(request: APIRequestContext, dealId: number) {
+  return post<Invoice>(request, "/invoices", { deal_id: dealId });
 }
 
-/** Checks which theme the user menu has chosen, then closes it. */
-export async function expectChosen(page: Page, theme: ThemeName) {
-  await page.getByRole("button", { name: "Your account" }).click();
-  await expect(page.getByRole("menuitemradio", { name: theme })).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
+export async function saveDraft(request: APIRequestContext, invoiceId: number, body: { lines: DraftLine[] }) {
+  const reply = await request.patch(`${API}/invoices/${invoiceId}`, { data: body });
+  if (!reply.ok()) throw new Error(`Saving draft ${invoiceId} failed: ${reply.status()} ${await reply.text()}`);
+  return (await reply.json()) as Invoice;
 }
 
-/** Chooses Dark in the user menu and waits for it to show. */
-export async function turnOnDarkMode(page: Page) {
-  await chooseTheme(page, "Dark");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+/** Issues a draft, saving these lines first if any are given. It's issued today, so it's never overdue. */
+export function issueInvoice(request: APIRequestContext, invoiceId: number, body: { lines?: DraftLine[] } = {}) {
+  return post<Invoice>(request, `/invoices/${invoiceId}/issue`, body);
+}
+
+/** A won deal with an issued invoice of one line, for tests that need one. */
+export async function addIssuedInvoice(request: APIRequestContext, name: string, unitPriceCents = 100000) {
+  const linked = await addLinkedDeal(request, name, { stage: "won", close_date: isoDay() });
+  const product = await addProduct(request, `${name} product`, { unit_price_cents: unitPriceCents });
+  const draft = await startInvoice(request, linked.deal.id);
+  const invoice = await issueInvoice(request, draft.id, { lines: [{ product_id: product.id }] });
+  return { ...linked, product, invoice };
 }

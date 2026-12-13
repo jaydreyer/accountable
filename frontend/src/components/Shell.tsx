@@ -3,64 +3,55 @@ import { NavLink, Outlet } from "react-router";
 import { Toaster } from "sonner";
 
 import { formatDate } from "../lib/dates";
-import { useTheme } from "../lib/mode";
-import { signOut } from "../lib/session";
 import { useToday } from "../lib/useToday";
 import { ConnectionMessage } from "./ConnectionMessage";
-import { Icon, type IconName } from "./Icon";
-import { UserMenu, type Person } from "./UserMenu";
+import { UserMenu } from "./UserMenu";
 
-const SECTIONS: { to: string; label: string; icon: IconName }[] = [
-  { to: "/", label: "Dashboard", icon: "dashboard" },
-  { to: "/organizations", label: "Organizations", icon: "organizations" },
-  { to: "/contacts", label: "Contacts", icon: "contacts" },
-  { to: "/deals", label: "Deals", icon: "deals" },
-  { to: "/pipeline", label: "Pipeline", icon: "pipeline" },
-];
+/** A section of the app, as the top bar links to it. Its icon is 17px, as Icon draws its own. */
+export type Section = { to: string; label: string; icon: ReactNode };
 
-type Props = {
-  /** The search box, from the area that searches. */
-  search?: ReactNode;
-  /** The signed-in person, once known. */
-  person?: Person;
-};
+/**
+ * The top bar and the page under it. The sections, the Copilot and the search box come from
+ * App.tsx, because they know about each area. Below 1536px wide the links drop their icons and
+ * close up, so nine sections fit at every width from 1280px, even beside the widest date (N1).
+ */
+type Props = { sections: Section[]; copilot?: ReactNode; search: ReactNode };
 
-/** The top bar and the page under it. */
-export function Shell({ search, person }: Props) {
+export function Shell({ sections, copilot, search }: Props) {
   const today = useToday();
-  const { theme, mode, changeTheme } = useTheme();
   return (
     <div className="flex min-h-screen flex-col">
       <header className="mx-5 mt-3 flex h-14 flex-none items-center gap-7 rounded-panel bg-panel pr-[18px] pl-5">
         <div className="text-[19px] leading-6 font-semibold">Accountable</div>
         <nav aria-label="Sections" className="flex gap-0.5">
-          {SECTIONS.map(({ to, label, icon }) => (
+          {sections.map(({ to, label, icon }) => (
             <NavLink
               key={to}
               to={to}
               end={to === "/"}
               className={({ isActive }) =>
-                `flex h-9 items-center gap-[7px] rounded-control px-3 font-medium ${
-                  isActive ? "bg-sea-green font-semibold text-on-bright" : "hover:bg-hover"
+                `flex h-9 items-center gap-[7px] rounded-control px-2 font-medium min-[1536px]:px-3 ${
+                  isActive ? "bg-sea-green font-semibold text-midnight" : "hover:bg-page"
                 }`
               }
             >
-              <Icon name={icon} size={17} />
+              <span className="contents max-[1536px]:hidden">{icon}</span>
               {label}
             </NavLink>
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3">
+          {copilot}
           {search}
-          <span className="num text-[13px] text-muted">{formatDate(today)}</span>
-          <UserMenu person={person} theme={theme} onThemeChange={changeTheme} onSignOut={() => void signOut()} />
+          <span className="num text-[13px] whitespace-nowrap text-muted">{formatDate(today)}</span>
+          <UserMenu />
         </div>
       </header>
       <ConnectionMessage />
       <main className="flex min-h-0 flex-1 flex-col">
         <Outlet />
       </main>
-      <Toaster position="bottom-center" theme={mode} toastOptions={{ className: "font-sans" }} />
+      <Toaster position="bottom-center" toastOptions={{ className: "font-sans" }} />
     </div>
   );
 }

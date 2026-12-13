@@ -1,354 +1,339 @@
-"""Who's signed in: the token check, and the test sign-in stand-in.
+"""Who's signed in (U7). Every API request carries a token in its Authorization
+header, and the person comes from the token and nothing else.
 
-The browser signs in with Supabase Auth and sends its access token with every
-request. The token is checked against the public keys Supabase publishes, and the
-person is taken from it and nothing else in the request.
-
-The stand-in answers the parts of Supabase Auth that supabase-js uses, for the
-tests, npm run dev:local and ui-check, so they never reach Supabase.
+The local copy signs its own tokens for the made-up teammates (U13), and accepts
+them only from this computer. The shared app accepts only Supabase's, checked
+against the project's public signing keys.
 """
 
-import json
-import os
+import ipaddress
+import math
 import secrets
 import threading
-import time
-import urllib.request
-import uuid
-from dataclasses import dataclass
+from collections.abc import Collection
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any
-from urllib.parse import urlsplit
+from typing import Annotated, Any, Protocol
+from weakref import WeakKeyDictionary
 
 import jwt
-import jwt.algorithms
-from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import APIRouter, Body, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from fastapi.security.utils import get_authorization_scheme_param
+from pydantic import BaseModel, Field
+from sqlalchemy import Engine, select
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.responses import Response
+from starlette.types import ASGIApp
 
-SIGN_IN_FIRST = "Sign in first."
-CANT_CHECK = "Can't check your sign-in right now."
-AUDIENCE = "authenticated"
-# A key the token names that isn't in hand sends for the keys again, but at most this often.
-REFETCH_SECONDS = 60
-FETCH_TIMEOUT_SECONDS = 5
+from accountable import db, settings
+from accountable.users import Profile, name_of, profile, remember, users
 
-PEOPLE_FILE = Path(__file__).resolve().parents[2] / "e2e" / "people.json"
-TEST_SIGN_IN = "ACCOUNTABLE_TEST_SIGN_IN"
+SIGNED_OUT = "Sign in to use Accountable."
+KEYS_UNREACHABLE = "Can't check your sign-in right now."
 
+# Supabase's audience and role for a signed-in person. The local copy's tokens use them too.
+SIGNED_IN = "authenticated"
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
+LOCAL_ISSUER = "accountable-local"
+# Long enough that a teammate stays signed in until they sign out (U4).
+LOCAL_TOKEN_LIFE = timedelta(days=365)
+# Only Supabase's asymmetric keys. Accepting HS256 would let the public key be used as a secret.
+SUPABASE_ALGORITHMS = ["ES256", "RS256"]
+# Room for a clock that's a little out, between Supabase and this server.
+CLOCK_LEEWAY = timedelta(seconds=30)
 
-@dataclass(frozen=True)
-class Person:
-    id: str
-    email: str
-    display_name: str | None
+# The keys Supabase's dashboard reads for its Display name column, in its order, so
+# the app shows the name the project owner sees there.
+NAME_KEYS = ("name", "displayName", "display_name", "fullName", "full_name")
 
-
-class KeysUnavailable(Exception):
-    pass
-
-
-def supabase_url() -> str:
-    return os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
-
-
-def issuer() -> str:
-    return f"{supabase_url()}/auth/v1"
-
-
-LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+# What fetching the keys can fail with, as opposed to a token naming a key that isn't there.
+FETCH_FAILURES = (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError, OSError, ValueError)
 
 
-def _opener(url: str) -> urllib.request.OpenerDirector:
-    """Asks this computer directly, never through a proxy, as for the stand-in. Anywhere else
-    goes through whatever proxy the environment sets."""
-    if urlsplit(url).hostname in LOOPBACK:
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return urllib.request.build_opener()
-
-
-def _fetch_keys() -> dict[str, Any]:
-    url = f"{issuer()}/.well-known/jwks.json"
-    if not url.startswith(("http://", "https://")):
-        raise KeysUnavailable("SUPABASE_URL isn't set")
-    try:
-        with _opener(url).open(url, timeout=FETCH_TIMEOUT_SECONDS) as reply:
-            return json.load(reply)
-    except (OSError, ValueError) as error:
-        raise KeysUnavailable(str(error)) from error
-
-
-class Keys:
-    """Supabase's public keys, kept in memory.
-
-    A fetch that fails counts towards the once-a-minute limit too, so tokens naming made-up
-    keys can't send for them on every request while Supabase is slow or out of reach. Only
-    one fetch runs at a time, and a key already in hand is found without waiting for it.
-    """
-
+class SignedOut(HTTPException):
     def __init__(self) -> None:
-        self._keys: dict[str, jwt.PyJWK] = {}
-        self._tried_at: float | None = None
-        self._failed = False
-        self._lock = threading.Lock()
-        self._fetching = threading.Lock()
-
-    def clear(self) -> None:
-        with self._fetching, self._lock:
-            self._keys = {}
-            self._tried_at = None
-            self._failed = False
-
-    def _known(self, key_id: str) -> jwt.PyJWK | None:
-        with self._lock:
-            return self._keys.get(key_id)
-
-    def _tried_recently(self) -> bool:
-        """Whether a fetch was tried under a minute ago. Raises if that fetch failed."""
-        with self._lock:
-            if self._tried_at is None or time.monotonic() - self._tried_at >= REFETCH_SECONDS:
-                return False
-            if self._failed:
-                raise KeysUnavailable("the last fetch failed under a minute ago")
-            return True
-
-    def _refetch(self) -> None:
-        with self._lock:
-            self._tried_at = time.monotonic()
-        try:
-            published = jwt.PyJWKSet.from_dict(_fetch_keys())
-        except (KeysUnavailable, jwt.PyJWKSetError) as error:
-            with self._lock:
-                self._failed = True
-            raise KeysUnavailable(str(error)) from error
-        with self._lock:
-            self._keys = {key.key_id: key for key in published.keys if key.key_id}
-            self._failed = False
-
-    def find(self, key_id: str) -> jwt.PyJWK | None:
-        if key := self._known(key_id):
-            return key
-        with self._fetching:
-            # Another request may have fetched the keys while this one waited.
-            if key := self._known(key_id):
-                return key
-            if self._tried_recently():
-                return None
-            self._refetch()
-            return self._known(key_id)
+        super().__init__(401, SIGNED_OUT, headers={"WWW-Authenticate": "Bearer"})
 
 
-keys = Keys()
+class SignIn(Protocol):
+    def user_id(self, token: str, from_this_computer: bool) -> str:
+        """The signed-in person's id, with their users row up to date, or SignedOut."""
+        ...
 
 
-def _refuse() -> HTTPException:
-    return HTTPException(401, SIGN_IN_FIRST, headers={"WWW-Authenticate": "Bearer"})
-
-
-def _claims(token: str) -> dict[str, Any]:
+def _from_this_computer(request: Request) -> bool:
+    """Whether the request is for this computer's own address and comes from this computer.
+    The address is only the Host header, which the client can set to anything, so the
+    connection has to come from this computer too. Uvicorn replaces that with
+    X-Forwarded-For only on a connection from this computer, so no header can fake it."""
+    if request.url.hostname not in LOCAL_HOSTS or request.client is None:
+        return False
     try:
-        key_id = jwt.get_unverified_header(token).get("kid")
-    except jwt.InvalidTokenError as error:
-        raise _refuse() from error
-    if not isinstance(key_id, str):
-        raise _refuse()
-    try:
-        key = keys.find(key_id)
-    except KeysUnavailable as error:
-        raise HTTPException(503, CANT_CHECK) from error
-    if key is None:
-        raise _refuse()
+        return ipaddress.ip_address(request.client.host).is_loopback
+    except ValueError:
+        return False
+
+
+def _claims(token: str, key: Any, *, algorithms: list[str], issuer: str) -> dict[str, Any]:
+    """The token's claims, if it's signed by that key, current, and for a signed-in person who isn't anonymous."""
     try:
         claims = jwt.decode(
             token,
-            key=key,
-            algorithms=[key.algorithm_name],
-            audience=AUDIENCE,
-            issuer=issuer(),
-            options={"require": ["exp", "iss", "aud", "sub"]},
+            key,
+            algorithms=algorithms,
+            audience=SIGNED_IN,
+            issuer=issuer,
+            leeway=CLOCK_LEEWAY,
+            options={"require": ["exp", "iat", "sub"]},
         )
-    except jwt.InvalidTokenError as error:
-        raise _refuse() from error
-    if claims.get("role") != AUDIENCE:
-        raise _refuse()
+    except jwt.PyJWTError as error:
+        raise SignedOut() from error
+    if not claims["sub"] or claims.get("role") != SIGNED_IN or claims.get("is_anonymous", False) is not False:
+        raise SignedOut()
     return claims
 
 
-def person_from_token(authorization: Annotated[str | None, Header()] = None) -> Person:
-    """The person the Bearer token names, or 401 "Sign in first."."""
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise _refuse()
-    claims = _claims(token.strip())
-    metadata = claims.get("user_metadata")
-    display_name = metadata.get("display_name") if isinstance(metadata, dict) else None
-    email = claims.get("email")
-    if not isinstance(email, str) or not email:
-        raise _refuse()
-    return Person(
-        id=str(claims["sub"]),
-        email=email,
-        display_name=(display_name.strip() or None) if isinstance(display_name, str) else None,
-    )
+NameAndEmail = tuple[str | None, str]
+
+# The users rows the sign-in check has already read or written, for each database, so a
+# request from someone already seen needs no trip to the database, which in the shared
+# app is an ocean away. Rows are never deleted (U9), and the shared app runs as one
+# process (W6), so what's kept here stays true. A new engine, such as a test's own
+# database, starts with nobody seen.
+_seen: WeakKeyDictionary[Engine, dict[str, NameAndEmail]] = WeakKeyDictionary()
+_seen_lock = threading.Lock()
 
 
-# The test sign-in stand-in
+def _seen_as(user_id: str) -> NameAndEmail | None:
+    engine = db.engine()
+    with _seen_lock:
+        return _seen.get(engine, {}).get(user_id)
 
 
-def check_stand_in_allowed() -> None:
-    """The stand-in must never sit in front of the team's data."""
-    if os.environ.get("DATABASE_URL", "").strip():
-        raise RuntimeError(f"{TEST_SIGN_IN} can't be used with DATABASE_URL set.")
-    if os.environ.get("RENDER"):
-        raise RuntimeError(f"{TEST_SIGN_IN} can't be used on Render.")
+def _note(user_id: str, seen: NameAndEmail) -> None:
+    engine = db.engine()
+    with _seen_lock:
+        _seen.setdefault(engine, {})[user_id] = seen
 
 
-def test_sign_in_wanted() -> bool:
-    return bool(os.environ.get(TEST_SIGN_IN))
+def _is_known(user_id: str) -> bool:
+    if _seen_as(user_id) is not None:
+        return True
+    with db.reading() as conn:
+        row = conn.execute(select(users.c.name, users.c.email).where(users.c.id == user_id)).one_or_none()
+    if row is None:
+        return False
+    _note(user_id, (row.name, row.email))
+    return True
 
 
-SESSION_SECONDS = 3600
-WRONG_PASSWORD = {"code": "invalid_credentials", "message": "Invalid login credentials"}
-NO_REFRESH = {"code": "refresh_token_not_found", "message": "Invalid Refresh Token: Refresh Token Not Found"}
-NO_SESSION = {"code": "session_not_found", "message": "Session from session_id claim in JWT does not exist"}
-API_VERSION = {"X-Supabase-Api-Version": "2024-01-01"}
+def _local_token(user_id: str) -> str:
+    now = datetime.now(UTC)
+    claims = {
+        "sub": user_id,
+        "aud": SIGNED_IN,
+        "role": SIGNED_IN,
+        "iss": LOCAL_ISSUER,
+        "iat": now,
+        "exp": now + LOCAL_TOKEN_LIFE,
+    }
+    return jwt.encode(claims, local_key(), algorithm="HS256")
 
 
-class StandIn:
-    """Signs the made-up people in e2e/people.json in with tokens shaped like Supabase's."""
+class LocalSignIn:
+    """The local copy: its own tokens, for the people in its users table, the made-up teammates."""
 
-    def __init__(self) -> None:
-        self.key = ec.generate_private_key(ec.SECP256R1())
-        self.key_id = uuid.uuid4().hex
-        listed = json.loads(PEOPLE_FILE.read_text())
-        self.password: str = listed["password"]
-        self.people: dict[str, dict[str, Any]] = {person["email"]: person for person in listed["people"]}
-        # refresh token -> (session id, email), and the sessions still open.
-        self.refresh_tokens: dict[str, tuple[str, str]] = {}
-        self.sessions: set[str] = set()
-        self.lock = threading.Lock()
+    def user_id(self, token: str, from_this_computer: bool) -> str:
+        # The local copy should never be reachable from elsewhere. If it somehow is,
+        # such as on Render without its settings, nobody can sign in to it.
+        if not from_this_computer:
+            raise SignedOut()
+        user_id = _claims(token, local_key(), algorithms=["HS256"], issuer=LOCAL_ISSUER)["sub"]
+        if not _is_known(user_id):
+            raise SignedOut()
+        return user_id
 
-    def public_keys(self) -> dict[str, Any]:
-        public = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(self.key.public_key()))
-        return {"keys": [{**public, "kid": self.key_id, "alg": "ES256", "use": "sig", "key_ops": ["verify"]}]}
 
-    def user(self, email: str) -> dict[str, Any]:
-        person = self.people[email]
-        metadata = {"display_name": person["display_name"]} if person["display_name"] else {}
-        return {
-            "id": person["id"],
-            "aud": AUDIENCE,
-            "role": AUDIENCE,
-            "email": email,
-            "email_confirmed_at": "2026-01-01T00:00:00Z",
-            "app_metadata": {"provider": "email", "providers": ["email"]},
-            "user_metadata": metadata,
-            "identities": [],
-            "created_at": "2026-01-01T00:00:00Z",
-            "updated_at": "2026-01-01T00:00:00Z",
-        }
+# A new database's first requests can arrive together, and only one of them may make its key.
+_making_key = threading.Lock()
 
-    def session(self, email: str, session_id: str | None = None) -> dict[str, Any]:
-        now = int(time.time())
-        user = self.user(email)
-        session_id = session_id or str(uuid.uuid4())
-        claims = {
-            "iss": issuer(),
-            "sub": user["id"],
-            "aud": AUDIENCE,
-            "role": AUDIENCE,
-            "email": email,
-            "user_metadata": user["user_metadata"],
-            "app_metadata": user["app_metadata"],
-            "session_id": session_id,
-            "iat": now,
-            "exp": now + SESSION_SECONDS,
-        }
-        token = jwt.encode(claims, self.key, algorithm="ES256", headers={"kid": self.key_id})
-        refresh_token = secrets.token_urlsafe(24)
-        with self.lock:
-            self.sessions.add(session_id)
-            self.refresh_tokens[refresh_token] = (session_id, email)
-        return {
-            "access_token": token,
-            "token_type": "bearer",
-            "expires_in": SESSION_SECONDS,
-            "expires_at": now + SESSION_SECONDS,
-            "refresh_token": refresh_token,
-            "user": user,
-        }
 
-    def sign_in(self, email: str, password: str) -> dict[str, Any] | None:
-        if email not in self.people or not secrets.compare_digest(password, self.password):
-            return None
-        return self.session(email)
+def local_key() -> bytes:
+    """The local copy's signing key, kept in a file beside its database, so each database
+    has its own and a restart signs nobody out (U15). Made the first time it's needed."""
+    path = db.database_path().with_suffix(".key")
+    if not path.exists():
+        with _making_key:
+            if not path.exists():
+                _make_key(path)
+    return path.read_bytes()
 
-    def renew(self, refresh_token: str) -> dict[str, Any] | None:
-        """A new token for the session. Unlike Supabase, a refresh token stays good until the
-        session ends: the end-to-end tests share one session across pages, and a page whose
-        clock is moved on renews it with the refresh token every other page holds too."""
-        with self.lock:
-            found = self.refresh_tokens.get(refresh_token)
-        if found is None or found[0] not in self.sessions:
-            return None
-        session_id, email = found
-        return self.session(email, session_id)
 
-    def open_session(self, token: str) -> dict[str, Any] | None:
-        """The claims of a token whose session hasn't been ended."""
+def _make_key(path: Path) -> None:
+    """Written in full under another name first, so the key is never seen half made."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    made = path.with_name(f"{path.name}.new")
+    made.touch(mode=0o600)
+    made.write_bytes(secrets.token_bytes(64))
+    made.replace(path)
+
+
+class SupabaseKeys(jwt.PyJWKClient):
+    """The Supabase project's public signing keys.
+
+    They're kept until a token names a key that isn't among them, which is how a new
+    key shows up after Supabase rotates them, and only then fetched again. PyJWKClient
+    would otherwise fetch them every 5 minutes, and requests would wait on Supabase.
+    """
+
+    def __init__(self, shared: settings.Shared) -> None:
+        super().__init__(
+            f"{shared.supabase_url}/auth/v1/.well-known/jwks.json",
+            lifespan=math.inf,
+            # At most one fetch in this many seconds for keys it hasn't seen, so made-up
+            # tokens can't keep the app waiting on Supabase.
+            cooldown_duration=30,
+            timeout=10,
+            headers={"apikey": shared.supabase_publishable_key},
+        )
+
+
+class SupabaseSignIn:
+    """The shared app: tokens from the Supabase project's own Auth, for signed-in people."""
+
+    def __init__(self, shared: settings.Shared, keys: jwt.PyJWKClient | None = None) -> None:
+        self.issuer = f"{shared.supabase_url}/auth/v1"
+        self.keys = keys or SupabaseKeys(shared)
+
+    def user_id(self, token: str, from_this_computer: bool) -> str:
+        claims = _claims(token, self._signing_key(token), algorithms=SUPABASE_ALGORITHMS, issuer=self.issuer)
+        email = claims.get("email")
+        if not isinstance(email, str) or not email:
+            raise SignedOut()
+        _remember(claims["sub"], display_name(claims.get("user_metadata")), email)
+        return claims["sub"]
+
+    def _signing_key(self, token: str) -> jwt.PyJWK:
         try:
-            claims = jwt.decode(token, self.key.public_key(), algorithms=["ES256"], audience=AUDIENCE)
-        except jwt.InvalidTokenError:
-            return None
-        return claims if claims.get("session_id") in self.sessions else None
-
-    def end(self, session_id: str) -> None:
-        with self.lock:
-            self.sessions.discard(session_id)
-            self.refresh_tokens = {
-                token: found for token, found in self.refresh_tokens.items() if found[0] != session_id
-            }
+            return self.keys.get_signing_key_from_jwt(token)
+        except FETCH_FAILURES as error:
+            # Refuse rather than let the request through unchecked.
+            raise HTTPException(503, KEYS_UNREACHABLE) from error
+        except jwt.PyJWTError as error:
+            raise SignedOut() from error
 
 
-def stand_in_router() -> APIRouter:
-    """Served under /test-auth/auth/v1 when ACCOUNTABLE_TEST_SIGN_IN is set."""
-    check_stand_in_allowed()
-    stand_in = StandIn()
-    router = APIRouter()
+def display_name(metadata: object) -> str | None:
+    """The display name from a Supabase profile's metadata, or None if it has none (U8)."""
+    if isinstance(metadata, dict):
+        for key in NAME_KEYS:
+            value = metadata.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
 
-    def refused(status: int, body: dict[str, str]) -> JSONResponse:
-        return JSONResponse(body, status_code=status, headers=API_VERSION)
 
-    def bearer(authorization: str | None) -> dict[str, Any] | None:
-        scheme, _, token = (authorization or "").partition(" ")
-        return stand_in.open_session(token) if scheme.lower() == "bearer" else None
+def _remember(user_id: str, name: str | None, email: str) -> None:
+    """Brings the person's users row up to date (U9). The database is touched only for
+    someone this process hasn't seen yet, or whose token shows a new name or email."""
+    if _seen_as(user_id) == (name, email):
+        return
+    with db.writing() as conn:
+        remember(conn, user_id, name, email)
+    _note(user_id, (name, email))
 
-    @router.get("/.well-known/jwks.json")
-    def public_keys() -> dict[str, Any]:
-        return stand_in.public_keys()
 
-    @router.post("/token")
-    def token(grant_type: Annotated[str, Query()], body: Annotated[dict[str, Any], Body()]) -> JSONResponse:
-        if grant_type == "password":
-            session = stand_in.sign_in(str(body.get("email", "")), str(body.get("password", "")))
-            return JSONResponse(session, headers=API_VERSION) if session else refused(400, WRONG_PASSWORD)
-        if grant_type == "refresh_token":
-            session = stand_in.renew(str(body.get("refresh_token", "")))
-            return JSONResponse(session, headers=API_VERSION) if session else refused(400, NO_REFRESH)
-        return refused(400, {"code": "validation_failed", "message": "Unsupported grant type"})
+class RequireSignIn(BaseHTTPMiddleware):
+    """Checks the token before anything else reads the request, its body included, so a
+    request without a good one gets the 401 whatever it sends (U7). Every address under
+    /api needs one, apart from the open paths: the local copy's sign-in."""
 
-    @router.get("/user")
-    def user(authorization: Annotated[str | None, Header()] = None) -> JSONResponse:
-        claims = bearer(authorization)
-        if claims is None:
-            return refused(403, NO_SESSION)
-        return JSONResponse(stand_in.user(claims["email"]), headers=API_VERSION)
+    def __init__(self, app: ASGIApp, open_paths: Collection[str] = ()) -> None:
+        super().__init__(app)
+        self.open_paths = frozenset(open_paths)
 
-    @router.post("/logout")
-    def logout(authorization: Annotated[str | None, Header()] = None) -> Response:
-        claims = bearer(authorization)
-        if claims is not None:
-            stand_in.end(claims["session_id"])
-        return Response(status_code=204, headers=API_VERSION)
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        path = request.url.path
+        if (path == "/api" or path.startswith("/api/")) and path not in self.open_paths:
+            try:
+                # The check reads the database and may fetch Supabase's keys, so it runs off the event loop.
+                request.state.user_id = await run_in_threadpool(_signed_in_user, request)
+            except HTTPException as refusal:
+                return JSONResponse({"detail": refusal.detail}, refusal.status_code, refusal.headers)
+        return await call_next(request)
 
-    return router
+
+def _signed_in_user(request: Request) -> str:
+    scheme, token = get_authorization_scheme_param(request.headers.get("Authorization"))
+    if scheme.lower() != "bearer" or not token:
+        raise SignedOut()
+    sign_in: SignIn = request.app.state.sign_in
+    return sign_in.user_id(token, _from_this_computer(request))
+
+
+def current_user(request: Request) -> str:
+    """The signed-in person's id, which RequireSignIn checked before the request got this far."""
+    user_id = getattr(request.state, "user_id", None)
+    if user_id is None:
+        raise SignedOut()
+    return user_id
+
+
+CurrentUser = Annotated[str, Depends(current_user)]
+
+
+def current_name(user_id: CurrentUser) -> str:
+    """The signed-in person's name as the app shows it, from what the sign-in check saw (U8)."""
+    seen = _seen_as(user_id)
+    if seen is None:
+        with db.reading() as conn:
+            row = conn.execute(select(users.c.name, users.c.email).where(users.c.id == user_id)).one()
+        seen = (row.name, row.email)
+    return name_of(*seen)
+
+
+CurrentName = Annotated[str, Depends(current_name)]
+
+router = APIRouter()
+
+
+@router.get("/me")
+def me(user_id: CurrentUser) -> Profile:
+    with db.reading() as conn:
+        row = conn.execute(select(users).where(users.c.id == user_id)).one()
+    return profile(row.id, row.name, row.email)
+
+
+def _only_from_this_computer(request: Request) -> None:
+    if not _from_this_computer(request):
+        raise HTTPException(404)
+
+
+# The local copy's sign-in (U13), which needs no token. The shared app doesn't have it (U16).
+local_router = APIRouter(prefix="/local", dependencies=[Depends(_only_from_this_computer)])
+
+
+class TeammateChoice(BaseModel):
+    # The teammates' ids are plain printable ASCII, so anything else, such as a NUL, is
+    # refused like any bad form field rather than looked up.
+    user_id: str = Field(min_length=1, max_length=200, pattern=r"^[ -~]+$")
+
+
+class Token(BaseModel):
+    token: str
+
+
+@local_router.get("/teammates")
+def teammates() -> list[Profile]:
+    with db.reading() as conn:
+        rows = conn.execute(select(users).order_by(users.c.name.nulls_last(), users.c.email)).all()
+    return [profile(row.id, row.name, row.email) for row in rows]
+
+
+@local_router.post("/sign-in")
+def sign_in_as(choice: TeammateChoice) -> Token:
+    if not _is_known(choice.user_id):
+        raise HTTPException(404, "No such teammate.")
+    return Token(token=_local_token(choice.user_id))

@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useSearchParams } from "react-router";
 
 import { ApiError } from "../lib/api";
+import { plural } from "../lib/words";
 import { user } from "../test-utils";
-import { DataTable, type TableColumn } from "./DataTable";
+import { DataTable, type FilterNote, type HiddenRows, type RowAction, type TableColumn } from "./DataTable";
 
 type Row = { id: number; name: string; city: string | null; stage: string; amount: number | null };
 
@@ -85,21 +86,6 @@ describe("search", () => {
     show(ROWS);
     await user().type(screen.getByRole("searchbox"), "BRAV");
     expect(names()).toEqual(["Bravo"]);
-  });
-
-  it("folds case as the top-bar search does, so Search all finds what it counted", () => {
-    const streets = [
-      ...ROWS,
-      { id: 4, name: "Straße Partners", city: null, stage: "new", amount: 1 },
-      { id: 5, name: "ZOË ORTIZ", city: null, stage: "new", amount: 2 },
-    ];
-    show(streets, "/?q=STRASSE");
-    expect(names()).toEqual(["Straße Partners"]);
-  });
-
-  it("matches accented letters in any case", () => {
-    show([...ROWS, { id: 5, name: "ZOË ORTIZ", city: null, stage: "new", amount: 2 }], "/?q=zoë");
-    expect(names()).toEqual(["ZOË ORTIZ"]);
   });
 
   it("matches any text column", async () => {
@@ -438,5 +424,349 @@ describe("rows", () => {
   it("links each row to its record", () => {
     show(ROWS);
     expect(screen.getByRole("link", { name: "Bravo" }).getAttribute("href")).toBe("/things/1");
+  });
+});
+
+/** A table whose rows only open their page, as Quotes' do (Q33). */
+function showWithoutButtons(rows: Row[] | undefined, address = "/", extra = {}) {
+  const onAdd = vi.fn();
+  render(
+    <MemoryRouter initialEntries={[address]}>
+      <DataTable
+        noun="thing"
+        rows={rows}
+        columns={COLUMNS}
+        defaultSort={{ id: "name", desc: false }}
+        rowId={(row) => row.id}
+        rowName={(row) => row.name}
+        rowHref={(row) => `/things/${row.id}`}
+        onAdd={onAdd}
+        {...extra}
+      />
+      <Address />
+    </MemoryRouter>,
+  );
+  return onAdd;
+}
+
+describe("rows with no buttons", () => {
+  it("have no Edit, Delete or column for them, and still open their page", () => {
+    showWithoutButtons(ROWS);
+    expect(screen.queryByRole("button", { name: /^(Edit|Delete) / })).toBeNull();
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Name",
+      "City",
+      "Stage",
+      "Amount",
+    ]);
+    expect(screen.getByRole("link", { name: "Bravo" }).getAttribute("href")).toBe("/things/1");
+  });
+});
+
+describe("a table's own words for no rows", () => {
+  const EMPTY = {
+    none: "No things yet. Add the first one from a deal.",
+    add: "New thing",
+    filtered: { message: "No lost things.", showAll: "Show all things" },
+  };
+
+  it("invite the first record in them", async () => {
+    const onAdd = showWithoutButtons([], "/", { empty: EMPTY });
+    expect(screen.getByText("No things yet. Add the first one from a deal.")).toBeTruthy();
+    await user().click(screen.getByRole("button", { name: "New thing" }));
+    expect(onAdd).toHaveBeenCalled();
+  });
+
+  it("say a filter left nothing, with a button that shows them all", async () => {
+    showWithoutButtons([], "/?status=lost", { filtered: true, clearParams: ["status"], empty: EMPTY });
+    expect(screen.getByText("No lost things.")).toBeTruthy();
+    await user().click(screen.getByRole("button", { name: "Show all things" }));
+    expect(address()).toBe("");
+  });
+
+  it("leave a search that matches nothing to say so as usual", () => {
+    showWithoutButtons(ROWS, "/?status=lost&q=zzz", { filtered: true, clearParams: ["status"], empty: EMPTY });
+    expect(screen.getByText("No things match.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeTruthy();
+  });
+});
+
+// Lost things stay out of the table until Show lost is ticked, as archived products do.
+const LOST: HiddenRows<Row> = {
+  which: (row) => row.stage === "lost",
+  param: "lost",
+  label: "Show lost",
+  allHidden: "Every thing is lost.",
+  hiddenMatch: (count) => `${count} lost things match.`,
+};
+
+const SOME_LOST: Row[] = [
+  { id: 1, name: "Delta", city: "Oslo", stage: "lost", amount: 40 },
+  { id: 2, name: "Alpha", city: "Lima", stage: "new", amount: 10 },
+  { id: 3, name: "Charlie", city: "Quito", stage: "won", amount: 30 },
+  { id: 4, name: "Bravo", city: "Oslo", stage: "lost", amount: 20 },
+];
+
+let archived: number[] = [];
+
+function archiving(row: Row): RowAction {
+  return { label: "Archive", icon: <span aria-hidden="true" />, onClick: () => archived.push(row.id) };
+}
+
+/** A table with Archive in place of Delete and lost things hidden. update() gives it new rows. */
+function showHiding(rows: Row[], address = "/") {
+  archived = [];
+  const element = (current: Row[]) => (
+    <MemoryRouter initialEntries={[address]}>
+      <DataTable
+        noun="thing"
+        rows={current}
+        columns={COLUMNS}
+        defaultSort={{ id: "name", desc: false }}
+        rowId={(row) => row.id}
+        rowName={(row) => row.name}
+        rowHref={(row) => `/things/${row.id}`}
+        onAdd={vi.fn()}
+        onEdit={vi.fn()}
+        rowAction={archiving}
+        hidden={LOST}
+      />
+      <Address />
+    </MemoryRouter>
+  );
+  const view = render(element(rows));
+  return { update: (next: Row[]) => view.rerender(element(next)) };
+}
+
+function showLost() {
+  return screen.getByRole<HTMLInputElement>("checkbox", { name: /^Show lost/ });
+}
+
+describe("a second button in place of Delete", () => {
+  it("takes Delete's place, named with the row, and doesn't open the row", async () => {
+    showHiding(SOME_LOST);
+    expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
+    await user().click(screen.getByRole("button", { name: "Archive Charlie" }));
+    expect(archived).toEqual([3]);
+    expect(address()).toBe("");
+  });
+});
+
+describe("rows hidden until a box shows them", () => {
+  it("stay out of the table, with their count beside the box", () => {
+    showHiding(SOME_LOST);
+    expect(names()).toEqual(["Alpha", "Charlie"]);
+    expect(showLost().checked).toBe(false);
+    expect(showLost().parentElement?.textContent).toBe("Show lost (2)");
+  });
+
+  it("sort among the rest once the box is ticked, which the address keeps", async () => {
+    showHiding(SOME_LOST, "/?page=1&sort=amount&dir=desc");
+    await user().click(showLost());
+    expect(names()).toEqual(["Delta", "Charlie", "Bravo", "Alpha"]);
+    expect(address()).toBe("?sort=amount&dir=desc&lost=1");
+
+    await user().click(showLost());
+    expect(names()).toEqual(["Charlie", "Alpha"]);
+    expect(address()).toBe("?sort=amount&dir=desc");
+  });
+
+  it("show from the start when the address says so", () => {
+    showHiding(SOME_LOST, "/?lost=1");
+    expect(showLost().checked).toBe(true);
+    expect(names()).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
+  });
+
+  it("say so when they're every row, with a button that shows them", async () => {
+    showHiding(SOME_LOST.filter((row) => row.stage === "lost"));
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("Every thing is lost.")).toBeTruthy();
+    expect(screen.queryByText("No things yet. Add the first one.")).toBeNull();
+    await user().click(screen.getByRole("button", { name: "Show lost things" }));
+    expect(names()).toEqual(["Bravo", "Delta"]);
+    expect(address()).toBe("?lost=1");
+  });
+
+  it("still invite the first row when there are none at all", () => {
+    showHiding([]);
+    expect(screen.getByText("No things yet. Add the first one.")).toBeTruthy();
+    expect(showLost().parentElement?.textContent).toBe("Show lost (0)");
+  });
+
+  it("are counted when only they match a search, with the same button", async () => {
+    showHiding(SOME_LOST, "/?q=oslo");
+    expect(screen.getByText("No things match. 2 lost things match.")).toBeTruthy();
+    await user().click(screen.getByRole("button", { name: "Show lost things" }));
+    expect(names()).toEqual(["Bravo", "Delta"]);
+    expect(address()).toBe("?q=oslo&lost=1");
+  });
+
+  it("aren't mentioned when no row matches at all", () => {
+    showHiding(SOME_LOST, "/?q=zzz");
+    expect(screen.getByText("No things match.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show lost things" })).toBeNull();
+  });
+
+  it("are counted only in the columns the search looks in", () => {
+    showHiding(SOME_LOST, "/?q=40");
+    expect(screen.getByText("No things match.")).toBeTruthy();
+  });
+
+  it("stay as they were when the search is cleared", async () => {
+    showHiding(SOME_LOST, "/?q=zzz&lost=1");
+    await user().click(screen.getByRole("button", { name: "Clear search" }));
+    expect(address()).toBe("?lost=1");
+    expect(names()).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
+  });
+});
+
+describe("a row that leaves the table", () => {
+  it("moves focus to the search box if it had it", async () => {
+    const { update } = showHiding(SOME_LOST);
+    await user().click(screen.getByRole("button", { name: "Archive Charlie" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Archive Charlie" }));
+
+    update(SOME_LOST.map((row) => (row.id === 3 ? { ...row, stage: "lost" } : row)));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("searchbox")));
+    expect(names()).toEqual(["Alpha"]);
+  });
+
+  it("leaves focus where it is if it didn't have it", async () => {
+    const { update } = showHiding(SOME_LOST);
+    await user().click(screen.getByRole("button", { name: "Edit Alpha" }));
+
+    update(SOME_LOST.map((row) => (row.id === 3 ? { ...row, stage: "lost" } : row)));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit Alpha" }));
+  });
+});
+
+describe("a hidden column, such as an invoice's Bill to", () => {
+  const WITH_NOTE: TableColumn<Row>[] = [
+    ...COLUMNS,
+    { id: "note", header: "Note", value: () => "kept out of sight", searchable: true, hidden: true },
+  ];
+
+  it("is searched without being shown", async () => {
+    showWithoutButtons(ROWS, "/", { columns: WITH_NOTE });
+    expect(screen.queryByText("kept out of sight")).toBeNull();
+    expect(screen.getAllByRole("columnheader")).toHaveLength(4);
+    await user().type(screen.getByRole("searchbox"), "out of sight");
+    await waitFor(() => expect(names()).toHaveLength(3));
+    await user().type(screen.getByRole("searchbox"), " nowhere");
+    expect(await screen.findByText("No things match.")).toBeTruthy();
+  });
+});
+
+describe("a row's own button and Delete together", () => {
+  it("come after Edit, in that order, each named with the row", async () => {
+    archived = [];
+    const { onDelete } = show(ROWS, "/", { rowAction: archiving });
+    const row = screen.getByRole("link", { name: "Bravo" }).closest("tr")!;
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Edit Bravo", "Archive Bravo", "Delete Bravo"]);
+    await user().click(screen.getByRole("button", { name: "Archive Charlie" }));
+    expect(archived).toEqual([3]);
+    await user().click(screen.getByRole("button", { name: "Delete alpha" }));
+    expect(onDelete).toHaveBeenCalledWith(ROWS[1]);
+    expect(address()).toBe("");
+  });
+});
+
+/** Won things only, until the address says to show all, as Bills opens on Unpaid. */
+function WonThings({ all }: { all: Row[] | undefined }) {
+  const [params] = useSearchParams();
+  const showingAll = params.get("stage") === "all";
+  const note: FilterNote<Row> = {
+    all,
+    none: "No won things.",
+    words: "won things",
+    matchUnderAll: (count) => `${plural(count, "thing")} ${count === 1 ? "matches" : "match"} under All.`,
+    showAll: (next) => next.set("stage", "all"),
+  };
+  return (
+    <DataTable
+      noun="thing"
+      rows={showingAll ? all : all?.filter((row) => row.stage === "won")}
+      columns={COLUMNS}
+      defaultSort={{ id: "name", desc: false }}
+      rowId={(row) => row.id}
+      rowName={(row) => row.name}
+      rowHref={(row) => `/things/${row.id}`}
+      onAdd={vi.fn()}
+      onEdit={vi.fn()}
+      onDelete={vi.fn()}
+      filterNote={showingAll ? undefined : note}
+    />
+  );
+}
+
+function showWon(all: Row[] | undefined, at = "/") {
+  render(
+    <MemoryRouter initialEntries={[at]}>
+      <WonThings all={all} />
+      <Address />
+    </MemoryRouter>,
+  );
+}
+
+const NONE_WON = ROWS.filter((row) => row.stage !== "won");
+
+describe("a filter that leaves rows out", () => {
+  it("shows the rows under it as usual", () => {
+    showWon(ROWS);
+    expect(names()).toEqual(["Bravo"]);
+  });
+
+  it("says when none is under it, with a button that shows all", async () => {
+    showWon(NONE_WON, "/?page=2");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("No won things.")).toBeTruthy();
+    expect(screen.queryByText("No things yet. Add the first one.")).toBeNull();
+    await user().click(screen.getByRole("button", { name: "Show all things" }));
+    expect(names()).toEqual(["alpha", "Charlie"]);
+    expect(address()).toBe("?stage=all");
+  });
+
+  it("says when a search matches none under it, and offers to clear the search", () => {
+    showWon(ROWS, "/?q=zzz");
+    expect(screen.getByText('No won things match "zzz".')).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show all things" })).toBeNull();
+  });
+
+  it("says how many match under all, with the button that shows them", async () => {
+    showWon([...ROWS, { id: 4, name: "Delta", city: "Lima", stage: "new", amount: 5 }], "/?q=lima");
+    expect(screen.getByText('No won things match "lima". 2 things match under All.')).toBeTruthy();
+    await user().click(screen.getByRole("button", { name: "Show all things" }));
+    expect(names()).toEqual(["Charlie", "Delta"]);
+    expect(address()).toBe("?q=lima&stage=all");
+  });
+
+  it("counts a match under all only in the columns the search looks in", () => {
+    showWon(ROWS, "/?q=10");
+    expect(screen.getByText('No won things match "10".')).toBeTruthy();
+  });
+
+  it("stays as it was when the search is cleared", async () => {
+    showWon(ROWS, "/?q=lima");
+    await user().click(screen.getByRole("button", { name: "Clear search" }));
+    expect(address()).toBe("");
+    expect(names()).toEqual(["Bravo"]);
+  });
+
+  it("still invites the first row when there are none at all", () => {
+    showWon([]);
+    expect(screen.getByText("No things yet. Add the first one.")).toBeTruthy();
+    expect(screen.queryByText("No won things.")).toBeNull();
+  });
+
+  it("says nothing while the rows are loading", () => {
+    showWon(undefined);
+    expect(screen.queryByText("No won things.")).toBeNull();
+    expect(screen.queryByText("No things yet. Add the first one.")).toBeNull();
   });
 });

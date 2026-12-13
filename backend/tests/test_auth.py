@@ -1,352 +1,306 @@
-"""The token check (U7) and the test sign-in stand-in. Keys are made in the tests, never fetched."""
+"""Signing in: the local copy's own tokens and sign-in routes, and the shared app's check
+of Supabase's tokens against a stand-in for the project's keys (U7, U13, U15, U16, Security).
 
-import json
-import threading
+What every route refuses, in both copies, is in test_every_route.py.
+"""
+
+import secrets
+import shutil
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
+from accountable import auth, db
+from accountable.main import make_app
+from accountable.users import TEAMMATES, add_missing_teammates, users
+from conftest import (
+    LOCAL,
+    PROJECT,
+    SUPABASE_PERSON,
+    THIS_COMPUTER,
+    StandInKeys,
+    bearer,
+    local_token,
+    using_database,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import event, select
 
-from accountable import auth
-from conftest import ALEX, JORDAN, KEY_ID, PUBLISHED_KEYS, SIGNING_KEY, SUPABASE_URL, token
-
-ME = "/api/me"
-OTHER_KEY = ec.generate_private_key(ec.SECP256R1())
-# Taken before the tests replace it with their own keys.
-REAL_FETCH = auth._fetch_keys
-REAL_MONOTONIC = time.monotonic
+ALEX, DANA, _THEO, ROBIN = TEAMMATES
+RENDER_HOST = "accountable-team.onrender.com"
+SIGNED_OUT = {"detail": "Sign in to use Accountable."}
+NOT_FOUND = {"detail": "Not Found"}
 
 
-def bearer(value: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {value}"}
+def me(app: FastAPI, token: str, base_url: str = LOCAL, client: tuple[str, int] = THIS_COMPUTER):
+    return TestClient(app, base_url=base_url, client=client).get("/api/me", headers=bearer(token))
 
 
-def test_a_good_token_gives_the_right_person():
-    person = auth.person_from_token(f"Bearer {token(ALEX)}")
-    assert person == auth.Person(id="alex-id", email="alex@accountable.test", display_name="Alex Rivera")
+@contextmanager
+def checkouts() -> Generator[list[object]]:
+    """Each connection taken from the pool while it's open. On Postgres each one costs round trips."""
+    taken: list[object] = []
 
+    def note(connection: object, *_details: object) -> None:
+        taken.append(connection)
 
-def test_a_person_with_no_display_name_has_none():
-    assert auth.person_from_token(f"Bearer {token(JORDAN)}").display_name is None
-
-
-def test_the_person_comes_from_the_token_and_nothing_else(signed_out):
-    reply = signed_out.get(ME, headers={**bearer(token(JORDAN)), "X-User-Id": "alex-id"}, params={"user": "alex-id"})
-    assert reply.json()["email"] == "jordan@accountable.test"
-
-
-@pytest.mark.parametrize(
-    "headers",
-    [
-        {},
-        {"Authorization": ""},
-        {"Authorization": "Bearer"},
-        {"Authorization": "Bearer "},
-        {"Authorization": f"Basic {token()}"},
-        {"Authorization": token()},
-        bearer("not-a-token"),
-        bearer("a.b.c"),
-    ],
-)
-def test_a_missing_or_malformed_token_is_refused(signed_out, headers):
-    reply = signed_out.get(ME, headers=headers)
-    assert reply.status_code == 401
-    assert reply.json() == {"detail": "Sign in first."}
-
-
-@pytest.mark.parametrize(
-    "bad_token",
-    [
-        pytest.param(lambda: token(key=OTHER_KEY), id="wrong signature"),
-        pytest.param(lambda: token(exp=int(time.time()) - 10), id="expired"),
-        pytest.param(lambda: token(iss="https://someone-else.example/auth/v1"), id="wrong issuer"),
-        pytest.param(lambda: token(aud="anon"), id="wrong audience"),
-        pytest.param(lambda: token(role="anon"), id="wrong role"),
-        pytest.param(lambda: token(role="service_role"), id="service role"),
-        pytest.param(lambda: token(email=None), id="no email"),
-    ],
-)
-def test_a_token_that_doesnt_check_out_is_refused(signed_out, bad_token):
-    reply = signed_out.get(ME, headers=bearer(bad_token()))
-    assert reply.status_code == 401
-    assert reply.json() == {"detail": "Sign in first."}
-
-
-def test_a_token_with_no_expiry_is_refused(signed_out):
-    unexpiring = jwt.encode(
-        {
-            "iss": f"{SUPABASE_URL}/auth/v1",
-            "sub": "x",
-            "aud": "authenticated",
-            "role": "authenticated",
-            "email": "a@b.c",
-        },
-        SIGNING_KEY,
-        algorithm="ES256",
-        headers={"kid": "test-key"},
-    )
-    assert signed_out.get(ME, headers=bearer(unexpiring)).status_code == 401
-
-
-def test_an_unknown_key_sends_for_the_keys_once_then_is_refused(signed_out, published_keys):
-    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
-    assert len(published_keys) == 1
-
-    reply = signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="unknown")))
-    assert reply.status_code == 401
-    assert len(published_keys) == 1  # Fetched under a minute ago, so not again.
-
-
-def test_keys_are_sent_for_again_after_a_minute(signed_out, published_keys, monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(auth.time, "monotonic", lambda: clock[0])
-    signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="unknown")))
-    signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="unknown")))
-    assert len(published_keys) == 1
-
-    clock[0] += auth.REFETCH_SECONDS
-    signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="unknown")))
-    assert len(published_keys) == 2
-
-
-def test_a_known_key_is_never_sent_for_again(signed_out, published_keys):
-    for _ in range(3):
-        assert signed_out.get(ME, headers=bearer(token())).status_code == 200
-    assert len(published_keys) == 1
-
-
-def test_keys_that_cant_be_fetched_give_503(signed_out, monkeypatch):
-    def unreachable():
-        raise auth.KeysUnavailable("no network")
-
-    monkeypatch.setattr(auth, "_fetch_keys", unreachable)
-    reply = signed_out.get(ME, headers=bearer(token()))
-    assert reply.status_code == 503
-    assert reply.json() == {"detail": "Can't check your sign-in right now."}
-
-
-def test_a_failed_fetch_isnt_tried_again_for_a_minute(signed_out, monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(auth.time, "monotonic", lambda: clock[0])
-    tries: list[int] = []
-
-    def unreachable():
-        tries.append(1)
-        raise auth.KeysUnavailable("no network")
-
-    monkeypatch.setattr(auth, "_fetch_keys", unreachable)
-    for _ in range(5):
-        reply = signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="made-up")))
-        assert reply.status_code == 503
-    assert len(tries) == 1
-
-    clock[0] += auth.REFETCH_SECONDS
-    signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="made-up")))
-    assert len(tries) == 2
-
-
-def test_a_fetch_that_works_after_one_that_failed_is_used(signed_out, monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(auth.time, "monotonic", lambda: clock[0])
-    answers = [auth.KeysUnavailable("no network"), PUBLISHED_KEYS]
-
-    def flaky():
-        answer = answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    monkeypatch.setattr(auth, "_fetch_keys", flaky)
-    assert signed_out.get(ME, headers=bearer(token())).status_code == 503
-    clock[0] += auth.REFETCH_SECONDS
-    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
-
-
-def test_a_known_key_still_works_while_fetches_fail(signed_out, monkeypatch):
-    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
-
-    def unreachable():
-        raise auth.KeysUnavailable("no network")
-
-    monkeypatch.setattr(auth, "_fetch_keys", unreachable)
-    monkeypatch.setattr(auth.time, "monotonic", lambda: REAL_MONOTONIC() + auth.REFETCH_SECONDS)
-    assert signed_out.get(ME, headers=bearer(token(key=OTHER_KEY, key_id="made-up"))).status_code == 503
-    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
-
-
-def test_a_known_key_doesnt_wait_for_a_slow_fetch(signed_out, published_keys, monkeypatch):
-    assert signed_out.get(ME, headers=bearer(token())).status_code == 200
-    started, release = threading.Event(), threading.Event()
-
-    def slow():
-        started.set()
-        release.wait(5)
-        return PUBLISHED_KEYS
-
-    monkeypatch.setattr(auth, "_fetch_keys", slow)
-    monkeypatch.setattr(auth.time, "monotonic", lambda: REAL_MONOTONIC() + auth.REFETCH_SECONDS)
-    waiting = threading.Thread(target=auth.keys.find, args=("made-up",))
-    waiting.start()
+    pool = db.engine().pool
+    event.listen(pool, "checkout", note)
     try:
-        assert started.wait(5)
-        assert auth.keys.find(KEY_ID) is not None
+        yield taken
     finally:
-        release.set()
-        waiting.join()
+        event.remove(pool, "checkout", note)
 
 
-def test_a_key_set_with_no_usable_keys_gives_503(signed_out, monkeypatch):
-    monkeypatch.setattr(auth, "_fetch_keys", lambda: {"keys": []})
-    assert signed_out.get(ME, headers=bearer(token())).status_code == 503
+def stored_people() -> list[tuple]:
+    with db.reading() as conn:
+        return [tuple(row) for row in conn.execute(select(users.c.id, users.c.name, users.c.email))]
 
 
-class Published(BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = json.dumps(PUBLISHED_KEYS).encode() if self.path == "/auth/v1/.well-known/jwks.json" else b""
-        self.send_response(200 if body else 404)
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, format, *args):
-        pass
+# The local copy
 
 
-def test_the_keys_are_fetched_from_where_supabase_publishes_them(monkeypatch):
-    server = HTTPServer(("127.0.0.1", 0), Published)
-    threading.Thread(target=server.handle_request, daemon=True).start()
-    monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{server.server_port}/")
-    try:
-        assert REAL_FETCH() == PUBLISHED_KEYS
-    finally:
-        server.server_close()
+def test_the_sign_in_screen_lists_the_four_teammates(local_app):
+    reply = TestClient(local_app, base_url=LOCAL, client=THIS_COMPUTER).get("/api/local/teammates")
+    assert reply.status_code == 200
+    assert reply.json() == [
+        {"id": ALEX.id, "name": "Alex Rivera", "email": ALEX.email, "initials": "AR"},
+        {"id": DANA.id, "name": "Dana Whitfield", "email": DANA.email, "initials": "DW"},
+        {"id": TEAMMATES[2].id, "name": "Theo Brandt", "email": TEAMMATES[2].email, "initials": "TB"},
+        {"id": ROBIN.id, "name": "robin@accountable.example", "email": ROBIN.email, "initials": "R"},
+    ]
 
 
-def test_keys_on_this_computer_are_fetched_past_any_proxy(monkeypatch):
-    server = HTTPServer(("127.0.0.1", 0), Published)
-    threading.Thread(target=server.handle_request, daemon=True).start()
-    monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{server.server_port}/")
-    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
-        monkeypatch.setenv(name, "http://127.0.0.1:9")
-    monkeypatch.setenv("NO_PROXY", "")
-    monkeypatch.setenv("no_proxy", "")
-    try:
-        assert REAL_FETCH() == PUBLISHED_KEYS
-    finally:
-        server.server_close()
+@pytest.mark.parametrize("base_url", ["http://localhost", "http://127.0.0.1"])
+@pytest.mark.parametrize("here", ["127.0.0.1", "::1"])
+def test_choosing_a_teammate_gives_a_token_that_works(local_app, base_url, here):
+    client = TestClient(local_app, base_url=base_url, client=(here, 50000))
+    reply = client.post("/api/local/sign-in", json={"user_id": DANA.id})
+    assert reply.status_code == 200
+    signed_in = me(local_app, reply.json()["token"], base_url, (here, 50000))
+    assert signed_in.status_code == 200
+    assert signed_in.json() == {"id": DANA.id, "name": "Dana Whitfield", "email": DANA.email, "initials": "DW"}
 
 
-def test_keys_elsewhere_go_through_the_proxy(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "http://auth.example")
-    for name in ("HTTP_PROXY", "http_proxy"):
-        monkeypatch.setenv(name, "http://127.0.0.1:9")
-    monkeypatch.setenv("NO_PROXY", "")
-    monkeypatch.setenv("no_proxy", "")
-    # The dead proxy refuses at once, without looking auth.example up.
-    with pytest.raises(auth.KeysUnavailable, match="refused"):
-        REAL_FETCH()
+@pytest.mark.parametrize("body", [{"user_id": "teammate-nobody"}, {"user_id": ""}, {}, {"user_id": None}])
+def test_only_a_teammate_can_be_chosen(local_app, body):
+    reply = TestClient(local_app, base_url=LOCAL, client=THIS_COMPUTER).post("/api/local/sign-in", json=body)
+    assert reply.status_code in (404, 422)
+    assert "token" not in reply.json()
 
 
-@pytest.mark.parametrize("url", ["", "ftp://auth.example", "http://127.0.0.1:1"])
-def test_keys_that_cant_be_reached_are_unavailable(monkeypatch, url):
-    monkeypatch.setenv("SUPABASE_URL", url)
-    with pytest.raises(auth.KeysUnavailable):
-        REAL_FETCH()
+def test_a_database_from_before_sign_in_gets_the_teammates_as_the_local_copy_starts(database):
+    assert stored_people() == []
+    with TestClient(make_app(None), base_url=LOCAL, client=THIS_COMPUTER) as starting:
+        assert [teammate["id"] for teammate in starting.get("/api/local/teammates").json()] == [
+            teammate.id for teammate in TEAMMATES
+        ]
 
 
-# The stand-in
+def test_signing_in_survives_a_restart(local_app):
+    token = local_token(local_app, ALEX.id)
+    restarted = make_app(None)
+    assert me(restarted, token).json()["id"] == ALEX.id
+
+
+def test_two_first_sign_ins_at_once_share_one_key(database, monkeypatch):
+    """A new database's first two requests can both find no key. Only one may make it."""
+    make_slowly = secrets.token_bytes
+
+    def slowly(count: int) -> bytes:
+        time.sleep(0.05)  # Long enough for the other request to find no key either
+        return make_slowly(count)
+
+    monkeypatch.setattr(secrets, "token_bytes", slowly)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        keys = list(pool.map(lambda _: auth.local_key(), range(2)))
+    assert keys[0] == keys[1] == auth.local_key()
+
+
+def test_each_database_has_its_own_key(local_app, tmp_path):
+    token = local_token(local_app, ALEX.id)
+    other = tmp_path / "other" / "accountable.db"
+    other.parent.mkdir()
+    shutil.copyfile(db.database_path(), other)
+    with using_database(other):
+        with db.writing() as conn:
+            add_missing_teammates(conn)
+        assert me(local_app, token).status_code == 401
+        assert me(local_app, local_token(local_app, ALEX.id)).status_code == 200
 
 
 @pytest.fixture
-def stand_in(monkeypatch) -> TestClient:
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("RENDER", raising=False)
-    app = FastAPI()
-    app.include_router(auth.stand_in_router(), prefix="/test-auth/auth/v1")
-    return TestClient(app, base_url="http://localhost")
+def reachable_from_render(database, monkeypatch) -> FastAPI:
+    """The local copy where it should never be: answering at the shared app's address."""
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", RENDER_HOST)
+    with db.writing() as conn:
+        add_missing_teammates(conn)
+    return make_app(None)
 
 
-PEOPLE = json.loads(auth.PEOPLE_FILE.read_text())
-PASSWORD = PEOPLE["password"]
-TOKEN = "/test-auth/auth/v1/token"
+def test_a_local_token_is_refused_at_any_other_address(reachable_from_render):
+    token = local_token(reachable_from_render, ALEX.id)
+    assert me(reachable_from_render, token).status_code == 200
+    refused = me(reachable_from_render, token, base_url=f"https://{RENDER_HOST}")
+    assert (refused.status_code, refused.json()) == (401, SIGNED_OUT)
 
 
-def sign_in(stand_in: TestClient, email: str = "alex@accountable.test", password: str = PASSWORD):
-    return stand_in.post(f"{TOKEN}?grant_type=password", json={"email": email, "password": password})
+def test_the_local_sign_in_isnt_there_at_any_other_address(reachable_from_render):
+    elsewhere = TestClient(reachable_from_render, base_url=f"https://{RENDER_HOST}", client=THIS_COMPUTER)
+    assert elsewhere.get("/api/local/teammates").status_code == 404
+    assert elsewhere.post("/api/local/sign-in", json={"user_id": ALEX.id}).status_code == 404
 
 
-def test_the_stand_in_signs_in_the_made_up_people(stand_in):
-    for person in PEOPLE["people"]:
-        reply = sign_in(stand_in, person["email"])
-        assert reply.status_code == 200
-        session = reply.json()
-        assert session["token_type"] == "bearer"
-        assert session["user"]["id"] == person["id"]
-        assert session["refresh_token"]
+# Anyone can send a Host header naming this computer, so the connection has to come from it too.
+# Render's proxy, a computer on the same network, one far away, and a forwarded address that isn't one.
+OTHER_COMPUTERS = ["10.0.0.5", "192.168.1.20", "2001:db8::7", "not-an-address"]
 
 
-def test_a_stand_in_token_passes_the_real_check(stand_in, monkeypatch):
-    keys = stand_in.get("/test-auth/auth/v1/.well-known/jwks.json").json()
-    monkeypatch.setattr(auth, "_fetch_keys", lambda: keys)
-    auth.keys.clear()
+@pytest.mark.parametrize("there", OTHER_COMPUTERS)
+def test_a_local_token_is_refused_from_any_other_computer(reachable_from_render, there):
+    token = local_token(reachable_from_render, ALEX.id)
+    refused = me(reachable_from_render, token, client=(there, 50000))
+    assert (refused.status_code, refused.json()) == (401, SIGNED_OUT)
 
-    alex = auth.person_from_token(f"Bearer {sign_in(stand_in).json()['access_token']}")
-    jordan = auth.person_from_token(f"Bearer {sign_in(stand_in, 'jordan@accountable.test').json()['access_token']}")
 
-    assert (alex.email, alex.display_name) == ("alex@accountable.test", "Alex Rivera")
-    assert (jordan.email, jordan.display_name) == ("jordan@accountable.test", None)
+@pytest.mark.parametrize("there", OTHER_COMPUTERS)
+def test_the_local_sign_in_isnt_there_from_any_other_computer(reachable_from_render, there):
+    elsewhere = TestClient(reachable_from_render, base_url=LOCAL, client=(there, 50000))
+    assert elsewhere.get("/api/local/teammates").status_code == 404
+    assert elsewhere.post("/api/local/sign-in", json={"user_id": ALEX.id}).status_code == 404
+
+
+# The shared app
+
+
+@pytest.fixture
+def keys(supabase) -> StandInKeys:
+    return supabase.key_set("current")
+
+
+@pytest.fixture
+def shared(database, keys, built_frontend) -> FastAPI:
+    """A shared app of its own, so the test can count how often it fetches the keys."""
+    return make_app(PROJECT, keys=keys, frontend=built_frontend)
+
+
+@pytest.mark.parametrize("kid", ["current", "rsa"])
+def test_a_good_token_works_and_adds_the_person(shared_app, database, supabase, kid):
+    reply = me(shared_app, supabase.token(kid))
+    assert reply.status_code == 200
+    assert reply.json() == {**SUPABASE_PERSON, "initials": "PQ"}
+    assert stored_people() == [(SUPABASE_PERSON["id"], "Pat Quinn", SUPABASE_PERSON["email"])]
+
+
+def test_a_changed_name_or_email_is_taken_from_the_next_token(shared_app, database, supabase):
+    me(shared_app, supabase.token())
+    renamed = supabase.token(email="pat@team.example", user_metadata={"display_name": "Patricia Quinn"})
+    assert me(shared_app, renamed).json()["name"] == "Patricia Quinn"
+    assert stored_people() == [(SUPABASE_PERSON["id"], "Patricia Quinn", "pat@team.example")]
+    assert me(shared_app, supabase.token()).json()["name"] == "Pat Quinn"
+    assert stored_people() == [(SUPABASE_PERSON["id"], "Pat Quinn", SUPABASE_PERSON["email"])]
+
+
+def test_someone_already_seen_costs_the_sign_in_check_no_trip_to_the_database(copy):
+    client = copy.client()
+    assert client.get("/api/meta").status_code == 200
+    with checkouts() as taken:
+        # The meta route reads nothing itself, so any connection taken would be the check's.
+        assert client.get("/api/meta").status_code == 200
+    assert taken == []
+
+
+def test_after_a_restart_someone_already_in_the_users_table_still_gets_in(copy):
+    client = copy.client()
+    first = client.get("/api/me").json()
+    people = stored_people()
+    db.dispose()  # As a restart does: a new engine, with nobody seen yet
+    assert client.get("/api/me").json() == first
+    assert stored_people() == people
+
+
+def test_someone_with_no_display_name_goes_by_their_email(shared_app, database, supabase):
+    reply = me(shared_app, supabase.token(user_metadata={})).json()
+    assert (reply["name"], reply["initials"]) == (SUPABASE_PERSON["email"], "P")
 
 
 @pytest.mark.parametrize(
-    "email, password",
-    [("alex@accountable.test", "wrong"), ("nobody@accountable.test", PASSWORD), ("", "")],
+    "metadata, name",
+    [
+        ({"display_name": "Pat Quinn"}, "Pat Quinn"),
+        ({"full_name": "Pat Quinn"}, "Pat Quinn"),
+        ({"name": "Pat", "display_name": "Pat Quinn"}, "Pat"),
+        ({"name": "  ", "displayName": " Pat Quinn "}, "Pat Quinn"),
+        ({"fullName": "Pat Quinn", "avatar_url": "https://example.com/pat.png"}, "Pat Quinn"),
+        ({"display_name": 42}, None),
+        ({}, None),
+        (None, None),
+        ("Pat Quinn", None),
+    ],
 )
-def test_the_stand_in_refuses_a_wrong_email_or_password_as_supabase_does(stand_in, email, password):
-    reply = sign_in(stand_in, email, password)
-    assert reply.status_code == 400
-    assert reply.json() == {"code": "invalid_credentials", "message": "Invalid login credentials"}
-    assert reply.headers["x-supabase-api-version"] == "2024-01-01"
+def test_the_name_is_the_one_supabases_dashboard_shows(metadata, name):
+    assert auth.display_name(metadata) == name
 
 
-def test_the_stand_in_renews_a_session_with_any_of_its_refresh_tokens(stand_in):
-    first = sign_in(stand_in).json()
-    renewed = stand_in.post(f"{TOKEN}?grant_type=refresh_token", json={"refresh_token": first["refresh_token"]})
-    assert renewed.status_code == 200
-    assert renewed.json()["refresh_token"] != first["refresh_token"]
-
-    # Pages sharing a session each renew it with the refresh token they were given.
-    again = stand_in.post(f"{TOKEN}?grant_type=refresh_token", json={"refresh_token": first["refresh_token"]})
-    assert again.status_code == 200
+def test_the_keys_are_fetched_once_for_many_requests(shared, keys, supabase):
+    for _ in range(5):
+        assert me(shared, supabase.token()).status_code == 200
+    assert keys.fetches == 1
 
 
-def test_the_stand_in_refuses_an_unknown_refresh_token(stand_in):
-    sign_in(stand_in)
-    reply = stand_in.post(f"{TOKEN}?grant_type=refresh_token", json={"refresh_token": "made-up"})
-    assert reply.status_code == 400
-    assert reply.json()["code"] == "refresh_token_not_found"
+def test_the_keys_are_kept_however_long_the_app_runs(keys, supabase, monkeypatch):
+    token = supabase.token()
+    keys.get_signing_key_from_jwt(token)
+    a_day_later = time.monotonic() + 24 * 60 * 60
+    monkeypatch.setattr(time, "monotonic", lambda: a_day_later)
+    keys.get_signing_key_from_jwt(token)
+    assert keys.fetches == 1
 
 
-def test_the_stand_in_reads_the_user_and_ends_sessions(stand_in):
-    session = sign_in(stand_in).json()
-    headers = bearer(session["access_token"])
-    assert stand_in.get("/test-auth/auth/v1/user", headers=headers).json()["email"] == "alex@accountable.test"
-
-    assert stand_in.post("/test-auth/auth/v1/logout?scope=local", headers=headers).status_code == 204
-
-    assert stand_in.get("/test-auth/auth/v1/user", headers=headers).status_code == 403
-    renewed = stand_in.post(f"{TOKEN}?grant_type=refresh_token", json={"refresh_token": session["refresh_token"]})
-    assert renewed.status_code == 400
+def test_a_key_it_hasnt_seen_fetches_the_keys_once_more(shared, keys, supabase):
+    assert me(shared, supabase.token("current")).status_code == 200
+    keys.served = [supabase.public_key("current"), supabase.public_key("next")]  # Supabase rotates its keys
+    for _ in range(3):
+        assert me(shared, supabase.token("next")).status_code == 200
+    assert keys.fetches == 2
 
 
-def test_the_stand_in_refuses_other_grants(stand_in):
-    assert stand_in.post(f"{TOKEN}?grant_type=pkce", json={}).status_code == 400
+def test_made_up_key_ids_dont_keep_it_fetching(shared, keys, supabase):
+    me(shared, supabase.token())
+    for number in range(5):
+        assert me(shared, supabase.token(f"made-up-{number}", elsewhere=True)).status_code == 401
+    assert keys.fetches <= 2
 
 
-@pytest.mark.parametrize("setting", ["DATABASE_URL", "RENDER"])
-def test_the_stand_in_refuses_to_start_beside_the_teams_data(monkeypatch, setting):
-    monkeypatch.setenv(setting, "postgresql://someone@db.example/postgres" if setting == "DATABASE_URL" else "true")
-    with pytest.raises(RuntimeError, match="can't be used"):
-        auth.stand_in_router()
+def test_keys_that_cant_be_fetched_refuse_the_request(shared, keys, supabase):
+    keys.reachable = False
+    reply = me(shared, supabase.token())
+    assert (reply.status_code, reply.json()) == (503, {"detail": "Can't check your sign-in right now."})
+    assert stored_people() == []
+
+
+def test_keys_already_fetched_keep_working_while_supabase_is_down(shared, keys, supabase):
+    me(shared, supabase.token())
+    keys.reachable = False
+    assert me(shared, supabase.token()).status_code == 200
+
+
+def test_the_shared_app_has_no_local_sign_in(shared_app, database, supabase):
+    """Signed out, it's refused like any address under /api. Signed in, it isn't there."""
+    signed_out = TestClient(shared_app, base_url=LOCAL)
+    signed_in = TestClient(shared_app, base_url=LOCAL, headers=bearer(supabase.token()))
+    for client, refusal in ((signed_out, (401, SIGNED_OUT)), (signed_in, (404, NOT_FOUND))):
+        for reply in (
+            client.get("/api/local/teammates"),
+            client.post("/api/local/sign-in", json={"user_id": ALEX.id}),
+        ):
+            assert (reply.status_code, reply.json()) == refusal
+    assert not [route for route in shared_app.routes if "/local" in getattr(route, "path", "")]
+
+
+def test_the_key_set_comes_from_the_projects_own_address():
+    keys = auth.SupabaseKeys(PROJECT)
+    assert keys.uri == "https://stand-in-project.supabase.co/auth/v1/.well-known/jwks.json"

@@ -1,35 +1,21 @@
-"""Pydantic request and reply models, and the plain-English messages for bad input."""
+"""The CRM's request and reply models, and the messages for its fields."""
 
-import re
-from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
-from typing import Annotated, Any, Literal
-from urllib.parse import urlsplit
+from typing import Annotated, Literal
 
-from fastapi import Path
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    ConfigDict,
-    Field,
-    PlainSerializer,
-    StrictBool,
-    StrictInt,
-    ValidationInfo,
-    field_validator,
-)
+from pydantic import MISSING, AfterValidator, BaseModel, Field, StrictBool, StrictInt
+
+from accountable import api
+from accountable.holds import Holding
+from accountable.users import Person
+from accountable.who import Authorship
 
 Stage = Literal["new", "qualified", "proposal", "negotiation", "won", "lost"]
 Status = Literal["lead", "qualified", "customer"]
 ActivityType = Literal["note", "call", "email"]
 
-MAX_VALUE = 1_000_000_000_000
-# The largest whole number SQLite can hold. A query given a bigger one crashes
-# instead of finding nothing.
-MAX_ID = 2**63 - 1
-
 FIELD_MESSAGES = {
-    "name": "Enter a name",
+    "name": api.NAME_MESSAGE,
     "organization_id": "Choose an organization",
     "main_contact_id": "Choose a main contact",
     "stage": "Choose a stage",
@@ -44,78 +30,10 @@ FIELD_MESSAGES = {
 }
 
 
-class FieldError(Exception):
-    """A rule that needs the database to check, reported beside its field."""
-
-    def __init__(self, fields: dict[str, str]):
-        super().__init__("Check the form.")
-        self.fields = fields
-
-
-def field_messages(errors: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    fields: dict[str, str] = {}
-    for error in errors:
-        location = error["loc"]
-        field = str(location[1]) if len(location) > 1 else "body"
-        if error["type"] == "value_error":
-            fields.setdefault(field, str(error["ctx"]["error"]))
-        else:
-            fields.setdefault(field, FIELD_MESSAGES.get(field, "Check this field"))
-    return fields
-
-
-def _name(value: str) -> str:
-    value = value.strip()
-    if not value:
-        raise ValueError(FIELD_MESSAGES["name"])
-    return value
-
-
 def _description(value: str) -> str:
     value = value.strip()
     if not value:
         raise ValueError(FIELD_MESSAGES["description"])
-    return value
-
-
-def _blank_to_none(value: str | None) -> str | None:
-    if value is None:
-        return None
-    return value.strip() or None
-
-
-EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-
-def _email(value: str | None) -> str | None:
-    value = _blank_to_none(value)
-    if value is not None and not EMAIL.match(value):
-        raise ValueError("Enter a valid email address")
-    return value
-
-
-HAS_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:(?!\d)", re.IGNORECASE)
-WEBSITE_MESSAGE = "Enter a website address, such as https://example.com"
-
-
-def _website(value: str | None) -> str | None:
-    value = _blank_to_none(value)
-    if value is None:
-        return None
-    if not HAS_SCHEME.match(value):
-        value = f"https://{value}"
-    try:
-        parts = urlsplit(value)
-        port_is_fine = parts.port is None or parts.port >= 0  # Reading it is what checks it.
-    except ValueError as error:
-        raise ValueError(WEBSITE_MESSAGE) from error
-    if (
-        parts.scheme.lower() not in ("http", "https")
-        or not parts.hostname
-        or not port_is_fine
-        or re.search(r"\s", value)
-    ):
-        raise ValueError(WEBSITE_MESSAGE)
     return value
 
 
@@ -129,76 +47,29 @@ def _to_utc(value: datetime) -> datetime:
         raise ValueError(FIELD_MESSAGES["occurred_at"]) from error
 
 
-def _with_z(value: datetime) -> str:
-    """SQLite stores no zone, so without this the browser would read UTC as local."""
-    return value.replace(tzinfo=UTC).isoformat().replace("+00:00", "Z")
-
-
-Name = Annotated[str, AfterValidator(_name)]
 Description = Annotated[str, AfterValidator(_description)]
-OptionalText = Annotated[str | None, AfterValidator(_blank_to_none)]
-Email = Annotated[str | None, AfterValidator(_email)]
-Website = Annotated[str | None, AfterValidator(_website)]
-Id = Annotated[int, Field(ge=1, le=MAX_ID)]
-PathId = Annotated[int, Path(ge=1, le=MAX_ID)]
-Dollars = Annotated[StrictInt, Field(ge=0, le=MAX_VALUE)]
 Probability = Annotated[StrictInt, Field(ge=0, le=100)]
 IncomingTime = Annotated[datetime, AfterValidator(_to_utc)]
-UtcTime = Annotated[datetime, PlainSerializer(_with_z, return_type=str)]
-
-
-class Request(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    @field_validator("*")
-    @classmethod
-    def _storable(cls, value: Any) -> Any:
-        """JSON can carry text with no valid encoding, which would crash the save."""
-        if isinstance(value, str) and not value.isascii():
-            try:
-                value.encode()
-            except UnicodeEncodeError as error:
-                raise ValueError("Use plain text here") from error
-        return value
-
-
-def _sent_not_null(value: Any, info: ValidationInfo) -> Any:
-    """In an edit, None means the field wasn't sent. A field sent as null is refused."""
-    if value is None:
-        raise ValueError(FIELD_MESSAGES.get(info.field_name or "", "Check this field"))
-    return value
-
-
-class Recorded(BaseModel):
-    """When a record was added and last changed, and by whom. A blank name means nobody
-    added it, as with the sample data."""
-
-    created_at: UtcTime
-    created_by_name: str | None
-    updated_at: UtcTime
-    updated_by_name: str | None
 
 
 # Organizations
 
 
-class OrganizationCreate(Request):
-    name: Name
-    website: Website = None
-    industry: OptionalText = None
-    notes: OptionalText = None
+class OrganizationCreate(api.Request):
+    name: api.Name
+    website: api.Website = None
+    industry: api.OptionalText = None
+    notes: api.OptionalText = None
 
 
-class OrganizationUpdate(Request):
-    name: Name | None = None
-    website: Website = None
-    industry: OptionalText = None
-    notes: OptionalText = None
-
-    _not_null = field_validator("name")(_sent_not_null)
+class OrganizationUpdate(api.Request):
+    name: api.Name | MISSING = MISSING
+    website: api.Website = None
+    industry: api.OptionalText = None
+    notes: api.OptionalText = None
 
 
-class Organization(Recorded):
+class Organization(BaseModel):
     id: int
     name: str
     website: str | None
@@ -210,7 +81,7 @@ class OrganizationRow(Organization):
     contact_count: int
     open_deal_count: int
     open_value: int
-    last_activity: UtcTime | None
+    last_activity: api.UtcTime | None
 
 
 class LinkedContact(BaseModel):
@@ -228,7 +99,7 @@ class LinkedDeal(BaseModel):
     close_date: date
 
 
-class OrganizationDetail(Organization):
+class OrganizationDetail(Organization, Authorship):
     contacts: list[LinkedContact]
     deals: list[LinkedDeal]
 
@@ -236,32 +107,31 @@ class OrganizationDetail(Organization):
 class OrganizationImpact(BaseModel):
     contacts: int
     deals: int
+    held_by: list[Holding]
 
 
 # Contacts
 
 
-class ContactCreate(Request):
-    name: Name
-    organization_id: Id
-    email: Email = None
-    phone: OptionalText = None
-    job_title: OptionalText = None
+class ContactCreate(api.Request):
+    name: api.Name
+    organization_id: api.Id
+    email: api.Email = None
+    phone: api.OptionalText = None
+    job_title: api.OptionalText = None
     status: Status = "lead"
 
 
-class ContactUpdate(Request):
-    name: Name | None = None
-    organization_id: Id | None = None
-    email: Email = None
-    phone: OptionalText = None
-    job_title: OptionalText = None
-    status: Status | None = None
-
-    _not_null = field_validator("name", "status")(_sent_not_null)
+class ContactUpdate(api.Request):
+    name: api.Name | MISSING = MISSING
+    organization_id: api.Id | None = None
+    email: api.Email = None
+    phone: api.OptionalText = None
+    job_title: api.OptionalText = None
+    status: Status | MISSING = MISSING
 
 
-class Contact(Recorded):
+class Contact(BaseModel):
     id: int
     name: str
     email: str | None
@@ -273,10 +143,10 @@ class Contact(Recorded):
 
 
 class ContactRow(Contact):
-    last_activity: UtcTime | None
+    last_activity: api.UtcTime | None
 
 
-class ContactDetail(Contact):
+class ContactDetail(Contact, Authorship):
     deals: list[LinkedDeal]
 
 
@@ -288,34 +158,32 @@ class ContactImpact(BaseModel):
 # Deals
 
 
-class DealCreate(Request):
-    name: Name
-    organization_id: Id
-    main_contact_id: Id
+class DealCreate(api.Request):
+    name: api.Name
+    organization_id: api.Id
+    main_contact_id: api.Id
     stage: Stage = "new"
-    value: Dollars
+    value: api.Dollars
     probability: Probability | None = None
     close_date: date | None = None
 
 
-class DealUpdate(Request):
-    name: Name | None = None
-    organization_id: Id | None = None
-    main_contact_id: Id | None = None
-    stage: Stage | None = None
-    value: Dollars | None = None
-    probability: Probability | None = None
-    close_date: date | None = None
-
-    _not_null = field_validator("name", "stage", "value", "probability", "close_date")(_sent_not_null)
+class DealUpdate(api.Request):
+    name: api.Name | MISSING = MISSING
+    organization_id: api.Id | None = None
+    main_contact_id: api.Id | None = None
+    stage: Stage | MISSING = MISSING
+    value: api.Dollars | MISSING = MISSING
+    probability: Probability | MISSING = MISSING
+    close_date: date | MISSING = MISSING
 
 
-class DealMove(Request):
+class DealMove(api.Request):
     stage: Stage
-    before_deal_id: Id | None = None
+    before_deal_id: api.Id | None = None
 
 
-class Deal(Recorded):
+class Deal(BaseModel):
     id: int
     name: str
     organization_id: int | None
@@ -328,6 +196,10 @@ class Deal(Recorded):
     expected_revenue: int
     close_date: date
     position: int
+
+
+class DealDetail(Deal, Authorship):
+    pass
 
 
 class MoveChanges(BaseModel):
@@ -345,38 +217,37 @@ class DealImpact(BaseModel):
     stage_changes: int
     won: bool
     value: int
+    held_by: list[Holding]
 
 
 # Activities and timelines
 
 
-class ActivityCreate(Request):
+class ActivityCreate(api.Request):
     type: ActivityType = "note"
-    contact_id: Id | None = None
-    deal_id: Id | None = None
+    contact_id: api.Id | None = None
+    deal_id: api.Id | None = None
     description: Description
     occurred_at: IncomingTime | None = None
     follow_up_date: date | None = None
     follow_up_done: StrictBool = False
 
 
-class ActivityUpdate(Request):
-    type: ActivityType | None = None
-    description: Description | None = None
-    occurred_at: IncomingTime | None = None
+class ActivityUpdate(api.Request):
+    type: ActivityType | MISSING = MISSING
+    description: Description | MISSING = MISSING
+    occurred_at: IncomingTime | MISSING = MISSING
     follow_up_date: date | None = None
-    follow_up_done: StrictBool | None = None
-
-    _not_null = field_validator("type", "description", "occurred_at", "follow_up_done")(_sent_not_null)
+    follow_up_done: StrictBool | MISSING = MISSING
 
 
-class Activity(Recorded):
+class Activity(BaseModel):
     id: int
     type: str
     contact_id: int | None
     deal_id: int | None
     description: str
-    occurred_at: UtcTime
+    occurred_at: api.UtcTime
     follow_up_date: date | None
     follow_up_done: bool
 
@@ -390,14 +261,13 @@ class About(BaseModel):
 class TimelineEntry(BaseModel):
     kind: Literal["activity", "stage_change"]
     id: int
-    at: UtcTime
+    at: api.UtcTime
     type: str | None
     description: str
     follow_up_date: date | None
     follow_up_done: bool
     about: About
-    # Who added an activity. Blank for a stage change, and for an activity nobody added.
-    added_by_name: str | None
+    created_by: Person | None
 
 
 class Timeline(BaseModel):
@@ -458,46 +328,3 @@ class Dashboard(BaseModel):
     funnel: list[FunnelStage]
     follow_ups: FollowUps
     recent: list[TimelineEntry]
-
-
-class OrganizationMatch(BaseModel):
-    id: int
-    name: str
-    industry: str | None
-
-
-class ContactMatch(BaseModel):
-    id: int
-    name: str
-    organization_name: str | None
-
-
-class DealMatch(BaseModel):
-    id: int
-    name: str
-    organization_name: str | None
-    value: int
-    stage: Stage
-
-
-class OrganizationMatches(BaseModel):
-    total: int
-    matches: list[OrganizationMatch]
-
-
-class ContactMatches(BaseModel):
-    total: int
-    matches: list[ContactMatch]
-
-
-class DealMatches(BaseModel):
-    total: int
-    matches: list[DealMatch]
-
-
-class SearchResults(BaseModel):
-    """Up to SHOWN matches in each group, with each group's full count."""
-
-    organizations: OrganizationMatches
-    contacts: ContactMatches
-    deals: DealMatches

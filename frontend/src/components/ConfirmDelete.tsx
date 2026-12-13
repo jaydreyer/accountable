@@ -1,5 +1,4 @@
-import { AlertDialog } from "radix-ui";
-import { useRef } from "react";
+import { Confirm } from "./Confirm";
 
 type Props = {
   title: string;
@@ -7,6 +6,8 @@ type Props = {
   /** The counts couldn't be read, so the real ones can't be given. */
   checkFailed?: boolean;
   confirmLabel: string;
+  /** Something holds the record, which the message says, so the dialog offers only Close (D4). */
+  refused?: boolean;
   pending?: boolean;
   /** Resolves when the delete has finished, so a second press can't start another. */
   onConfirm: () => Promise<void>;
@@ -15,40 +16,14 @@ type Props = {
 
 const CHECK_FAILED = "Couldn't check what's linked, so this can't be deleted right now.";
 
-export function ConfirmDelete({ title, message, checkFailed, confirmLabel, pending, onConfirm, onClose }: Props) {
-  const deleting = useRef(false);
-
-  async function confirm() {
-    // The button only disables once the page redraws, which a quick second press can beat.
-    if (deleting.current) return;
-    deleting.current = true;
-    try {
-      await onConfirm();
-    } finally {
-      deleting.current = false;
-    }
-  }
-
+/** A delete's dialog, which waits for the counts of what's linked before it lets the delete go ahead. */
+export function ConfirmDelete({ message, checkFailed, pending, ...props }: Props) {
   return (
-    <AlertDialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <AlertDialog.Portal>
-        <AlertDialog.Overlay className="fixed inset-0 z-40 grid animate-fade-in place-items-center bg-backdrop p-6">
-          <AlertDialog.Content className="w-full max-w-[460px] rounded-panel bg-panel p-6 shadow-(--shadow-dialog)">
-            <AlertDialog.Title className="line-clamp-2 text-[20px] leading-7 font-semibold break-words">
-              {title}
-            </AlertDialog.Title>
-            <AlertDialog.Description className="mt-2 min-h-10">
-              {message ?? (checkFailed ? CHECK_FAILED : "Checking what's linked…")}
-            </AlertDialog.Description>
-            <div className="mt-5 flex justify-end gap-2">
-              <AlertDialog.Cancel className="btn btn-secondary">Cancel</AlertDialog.Cancel>
-              <button type="button" className="btn btn-danger" disabled={pending || message === null} onClick={confirm}>
-                {confirmLabel}
-              </button>
-            </div>
-          </AlertDialog.Content>
-        </AlertDialog.Overlay>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+    <Confirm
+      {...props}
+      tone="danger"
+      message={message ?? (checkFailed ? CHECK_FAILED : "Checking what's linked…")}
+      disabled={pending || message === null}
+    />
   );
 }

@@ -1,52 +1,46 @@
 @import "tailwindcss";
 
-/*
- * Every color and shadow in the app, from the spec's color tokens. These are the
- * light values. The dark values are below, under [data-theme="dark"], and nothing
- * outside this file names a color. Components use the shadows as shadow-(--shadow-…),
- * because Tailwind copies a plain shadow-… utility's light value into the class,
- * where the dark value would never reach it.
- */
+/* Values from docs/mockups/shared.css and the spec's color tokens. These are light mode's. */
 @theme {
   --color-page: #f0f4f5;
   --color-panel: #ffffff;
-  --color-hover: #f0f4f5;
+  --color-raised: #ffffff;
   --color-ink: #073b4c;
+  --color-on-won: #cdd8db;
+  --color-midnight: #073b4c;
   --color-muted: #4a6b76;
+  --color-line: #cdd8db;
+  --color-focus: #118ab2;
   --color-sea-green: #06d6a0;
   --color-sea-green-text: #047a5b;
   --color-marigold: #ffc145;
   --color-marigold-text: #866522;
+  --color-raspberry-text: #d23e62;
   --color-coral: #f78c6b;
   --color-cerulean: #118ab2;
   --color-raspberry: #ef476f;
   --color-chip-info: #107fa4;
   --color-chip-alert: #d23e62;
   --color-late-tint: #fdecf1;
-  --color-won: #073b4c;
-  --color-on-won: #cdd8db;
-  --color-on-bright: #073b4c;
-  --color-on-strong: #ffffff;
-  --color-bar-soft: #839da5;
   --color-grid: #e4ecee;
-  --color-pill: #f0f4f5;
-  --color-slot: color-mix(in oklab, #cdd8db 50%, transparent);
-  --color-rule: #cdd8db;
-  --color-backdrop: color-mix(in oklab, #073b4c 40%, transparent);
-  /* Only the revenue chart's money labels use it, so they stay readable over the fill in dark mode. */
-  --color-label-halo: transparent;
-  /* The user menu's button, with the initials in On bright fill. The same in both modes. */
-  --color-avatar: #ffc145;
-  /*
-   * The thin edge round the pickers, the search list and the user menu. None in light mode,
-   * where their shadow shows. In dark mode a shadow can't show on a black panel, so they get one.
-   */
-  --color-float-edge: transparent;
+  --color-bar-soft: #839da5;
+  --color-archived: #cdd8db;
+  /* The quote document's paper, the same in dark mode, because it shows the paper the
+     customer gets. quotes/pdf.py draws the PDF in these values, and a test compares them. */
+  --color-paper: #ffffff;
+  --color-paper-ink: #073b4c;
+  --color-paper-muted: #4a6b76;
+  --color-paper-band: #f0f4f5;
+  /* The same mix Tailwind makes for bg-midnight/40. */
+  --color-veil: color-mix(in oklab, var(--color-midnight) 40%, transparent);
 
-  --shadow-tooltip: 0 6px 20px rgba(7, 59, 76, 0.18);
-  --shadow-picker: 0 8px 28px rgba(7, 59, 76, 0.2);
-  --shadow-drag: 0 10px 28px rgba(7, 59, 76, 0.22);
+  /* Used as shadow-(--shadow-dialog): Tailwind copies a plain shadow-dialog's value into
+     the class, and then the dark values below couldn't replace it. */
   --shadow-dialog: 0 12px 40px rgba(7, 59, 76, 0.24);
+  --shadow-popover: 0 8px 28px rgba(7, 59, 76, 0.2);
+  --shadow-tooltip: 0 6px 20px rgba(7, 59, 76, 0.18);
+  --shadow-lift: 0 10px 28px rgba(7, 59, 76, 0.22);
+  --shadow-message: 0 6px 20px rgba(7, 59, 76, 0.18);
 
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
   --font-serif: "Instrument Serif", Georgia, serif;
@@ -78,35 +72,52 @@
   }
 }
 
+/* Dark mode's values for the tokens that change. Outside any layer, so they win over
+   Tailwind's theme layer. index.html and lib/theme.ts set data-mode. */
+:root[data-mode="dark"] {
+  --color-page: #04232e;
+  --color-panel: #0b3240;
+  --color-raised: #12404f;
+  --color-ink: #cdd8db;
+  --color-on-won: #073b4c;
+  --color-muted: #9ab1b8;
+  --color-line: #45646e;
+  --color-focus: #4cb3d6;
+  --color-sea-green-text: #51e2bc;
+  --color-marigold-text: #ffd47d;
+  --color-raspberry-text: #f591a9;
+  --color-late-tint: #4b2436;
+  --color-grid: #1e4350;
+  --color-bar-soft: #6c858e;
+  --color-archived: #3b5862;
+  --color-veil: rgb(0 0 0 / 50%);
+
+  --shadow-dialog: 0 12px 40px rgb(0 0 0 / 50%);
+  --shadow-popover: 0 8px 28px rgb(0 0 0 / 45%);
+  --shadow-tooltip: 0 6px 20px rgb(0 0 0 / 40%);
+  --shadow-lift: 0 10px 28px rgb(0 0 0 / 45%);
+  --shadow-message: 0 6px 20px rgb(0 0 0 / 40%);
+}
+
+/* Messages, in both modes. Sonner adds its own styles to the page after these, outside
+   any layer, so these sit outside one too and name :root to win. Its icons take the text color. */
+:root [data-sonner-toaster][data-sonner-theme] {
+  --normal-bg: var(--color-raised);
+  --normal-text: var(--color-ink);
+  --border-radius: var(--radius-card);
+}
+
+:root [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  border: 0;
+  box-shadow: var(--shadow-message);
+}
+
+:root [data-sonner-toaster] [data-sonner-toast][data-styled="true"]:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
 @layer base {
-  /* The dark values of the tokens above, from the spec's color tokens. */
-  [data-theme="dark"] {
-    color-scheme: dark;
-    --color-page: #04232e;
-    --color-panel: #000000;
-    --color-hover: #0b2e3a;
-    --color-ink: #cdd8db;
-    --color-muted: #8aa4ad;
-    --color-sea-green-text: #06d6a0;
-    --color-marigold-text: #ffc145;
-    --color-late-tint: #3a1422;
-    --color-won: #cdd8db;
-    --color-on-won: #073b4c;
-    --color-bar-soft: #5e7a84;
-    --color-grid: #1b3a45;
-    --color-pill: #1b3a45;
-    --color-slot: #1b3a45;
-    --color-rule: #8aa4ad;
-    --color-backdrop: color-mix(in oklab, #000000 60%, transparent);
-    --color-label-halo: #000000;
-    --color-float-edge: #1b3a45;
-
-    --shadow-tooltip: 0 6px 20px rgba(0, 0, 0, 0.5);
-    --shadow-picker: 0 8px 28px rgba(0, 0, 0, 0.5);
-    --shadow-drag: 0 10px 28px rgba(0, 0, 0, 0.6);
-    --shadow-dialog: 0 12px 40px rgba(0, 0, 0, 0.6);
-  }
-
   html,
   body {
     margin: 0;
@@ -134,7 +145,16 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-cerulean);
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  /* Chrome puts a date box's focus in its own parts, the last of them its calendar button, where
+     the box matches neither :focus-visible nor :focus. A text box shows its ring whenever it has
+     focus, and so does a date box, whichever of its parts has it. */
+  input[type="date"]:focus-within,
+  input[type="datetime-local"]:focus-within {
+    outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
 }
@@ -146,7 +166,7 @@
 
 @utility link {
   text-decoration: underline;
-  text-decoration-color: var(--color-rule);
+  text-decoration-color: var(--color-line);
   text-underline-offset: 3px;
 
   &:hover {
@@ -169,16 +189,6 @@
     background: var(--color-sea-green);
     box-shadow: none;
   }
-}
-
-/*
- * Sonner draws its own messages, with unlayered styles, so this sits outside the
- * layers too. In dark mode they take the app's tokens. Light mode keeps Sonner's own look.
- */
-[data-theme="dark"] [data-sonner-toaster][data-sonner-theme="dark"] {
-  --normal-bg: var(--color-panel);
-  --normal-text: var(--color-ink);
-  --normal-border: var(--color-grid);
 }
 
 /* Charts can be focused so the keyboard can step through them. A click shouldn't box them. */
@@ -217,7 +227,7 @@
 
   .btn-primary {
     background: var(--color-sea-green);
-    color: var(--color-on-bright);
+    color: var(--color-midnight);
   }
 
   .btn-secondary {
@@ -227,7 +237,7 @@
 
   .btn-danger {
     background: var(--color-raspberry);
-    color: var(--color-on-strong);
+    color: var(--color-white);
   }
 
   .icon-btn {

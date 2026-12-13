@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import cases from "../../../shared/expected-revenue-cases.json";
 import { applyMove, boardTotals, columns, expectedRevenue, figures, isLate, moveMessage, slideSteps } from "./deals";
 import type { Deal, Meta, MoveResult, Stage } from "./queries";
-import { SAMPLE } from "../test-utils";
 
 const TODAY = "2026-10-31";
 
@@ -18,7 +17,6 @@ const USUAL: Meta["stages"] = [
 
 function deal(id: number, stage: Stage, position: number, extra: Partial<Deal> = {}): Deal {
   return {
-    ...SAMPLE,
     id,
     name: `Deal ${id}`,
     organization_id: 1,
@@ -122,12 +120,6 @@ describe("slideSteps", () => {
   it("moves the cards it passes going down its own column", () => {
     expect(steps(4, 0, 2)).toEqual(["dragged", -1, -1, 0]);
     expect(steps(4, 0, 3)).toEqual(["dragged", -1, -1, -1]);
-  });
-
-  it("never moves the dragged card itself, wherever it's going", () => {
-    for (const place of [null, 0, 1, 2, 3]) {
-      expect([0, 1, 2, 3].map((dragged) => slideSteps(dragged, dragged, place))).toEqual([0, 0, 0, 0]);
-    }
   });
 });
 

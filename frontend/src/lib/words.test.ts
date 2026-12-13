@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { capitalize, fold, plural } from "./words";
+import { capitalize, plural } from "./words";
 
 describe("plural", () => {
   it.each([
@@ -15,6 +15,8 @@ describe("plural", () => {
     [1, "open deal", "1 open deal"],
     [1, "follow-up", "1 follow-up"],
     [6, "follow-up", "6 follow-ups"],
+    [12, "day", "12 days"],
+    [2, "payment", "2 payments"],
   ])("%i %s", (count, noun, expected) => {
     expect(plural(count, noun)).toBe(expected);
   });
@@ -27,17 +29,5 @@ describe("capitalize", () => {
 
   it("copes with nothing", () => {
     expect(capitalize("")).toBe("");
-  });
-});
-
-describe("fold", () => {
-  it.each([
-    ["Straße", "strasse"],
-    ["STRASSE", "strasse"],
-    ["Zoë", "zoë"],
-    ["ZOË", "zoë"],
-    ["Harbor & Pine", "harbor & pine"],
-  ])("%s", (text, expected) => {
-    expect(fold(text)).toBe(expected);
   });
 });

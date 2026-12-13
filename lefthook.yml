@@ -1,22 +1,25 @@
-# Git hooks, installed by the lefthook npm package when npm install runs.
+# Git hooks. npm install sets them up.
 #
-# pre-commit formats the staged files and stages the result, then runs the linters,
-# the type checks and gitleaks. It leaves the tests to npm run check, so it stays quick.
-# To skip it once, in an emergency: LEFTHOOK=0 git commit ...
+# Before each commit: format the staged files and add the changes to the commit,
+# then lint them, check the types and look for secrets. The tests are left to
+# npm run check, so that committing stays quick.
 
 pre-commit:
+  piped: true
   jobs:
     - name: format
       group:
+        parallel: true
         jobs:
           - name: prettier
-            root: frontend/
-            glob: "*.{ts,tsx,js,jsx,mjs,cjs,json,css,html,md,yml,yaml}"
-            run: node ../node_modules/prettier/bin/prettier.cjs --write --ignore-unknown {staged_files}
+            run: npx prettier --write --ignore-unknown {staged_files}
             stage_fixed: true
+
           - name: ruff format
             glob: "*.py"
-            run: uv run --no-sync ruff format --force-exclude {staged_files}
+            run: >-
+              uv run --frozen ruff check --select I --fix --force-exclude --quiet {staged_files} &&
+              uv run --frozen ruff format --force-exclude {staged_files}
             stage_fixed: true
 
     - name: check
@@ -24,19 +27,23 @@ pre-commit:
         parallel: true
         jobs:
           - name: eslint
-            root: frontend/
-            glob: "*.{ts,tsx,js,jsx,mjs,cjs}"
-            run: node node_modules/eslint/bin/eslint.js --max-warnings=0 --no-warn-ignored {staged_files}
+            glob: "*.{js,mjs,cjs,jsx,ts,tsx}"
+            run: npx eslint --max-warnings=0 --no-warn-ignored {staged_files}
+
           - name: ruff check
             glob: "*.py"
-            run: uv run --no-sync ruff check --force-exclude {staged_files}
-          # The type checks look at the whole project, since a change can break a file that isn't staged.
-          - name: tsc
-            root: frontend/
-            glob: "*.{ts,tsx,json}"
-            run: node ../node_modules/typescript7/bin/tsc --noEmit -p .
-          - name: ty
-            glob: "*.py"
-            run: uv run --no-sync ty check
-          - name: gitleaks
-            run: gitleaks git --pre-commit --staged --config .gitleaks.toml --no-banner --redact .
+            run: uv run --frozen ruff check --force-exclude {staged_files}
+
+          # The root holds TypeScript 6 for typescript-eslint, so this asks for the frontend's own.
+          - name: frontend types
+            run: npm exec --workspace frontend -- tsc --noEmit
+
+          - name: backend types
+            run: uv run --frozen ty check
+
+          - name: secrets
+            run: >-
+              if ! command -v gitleaks > /dev/null; then
+              echo "The secrets check needs gitleaks, which isn't installed. Install it from https://github.com/gitleaks/gitleaks#installing and try again.";
+              exit 1; fi;
+              gitleaks git --pre-commit --staged --redact --no-banner --verbose

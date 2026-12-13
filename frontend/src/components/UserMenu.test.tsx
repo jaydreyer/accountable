@@ -1,80 +1,205 @@
-import { render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import type { Theme } from "../lib/mode";
-import { user } from "../test-utils";
+import { queryDefaults } from "../lib/queryDefaults";
+import { useSession } from "../lib/session";
+import { THEME_KEY } from "../lib/theme";
+import { mockApi, startSignedIn, user } from "../test-utils";
 import { UserMenu } from "./UserMenu";
 
-const ALEX = { name: "Alex Rivera", email: "alex@accountable.test", initials: "AR" };
+const ALEX = { id: "alex", name: "Alex Rivera", email: "alex@accountable.example", initials: "AR" };
+const ROBIN = { id: "robin", name: "robin@accountable.example", email: "robin@accountable.example", initials: "R" };
 
-function Harness({ onSignOut = () => {} }: { onSignOut?: () => void }) {
-  const [theme, setTheme] = useState<Theme>("light");
+const root = document.documentElement;
+
+/** Where the app is and whether anyone is signed in, as the rest of the page would see them. */
+function Surroundings() {
+  const { pathname } = useLocation();
+  const { status } = useSession();
   return (
-    <>
-      <UserMenu person={ALEX} theme={theme} onThemeChange={setTheme} onSignOut={onSignOut} />
-      <output data-testid="theme">{theme}</output>
-    </>
+    <p>
+      At {pathname}, {status}
+    </p>
   );
 }
 
-function button() {
-  return screen.getByRole("button", { name: "Your account" });
+function openMenuAt(path = "/") {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: queryDefaults })}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route
+            path="*"
+            element={
+              <>
+                <UserMenu />
+                <Surroundings />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
 }
 
-describe("the user menu", () => {
-  it("is a button with the person's initials, and their name as its tooltip", () => {
-    render(<Harness />);
-    expect(button().textContent).toBe("AR");
-    expect(button().getAttribute("title")).toBe("Alex Rivera");
+function menuButton() {
+  return screen.findByRole("button", { name: "Menu for Alex Rivera" });
+}
+
+function menu() {
+  return within(screen.getByRole("menu"));
+}
+
+/** The menu's plain items, in order, after the themes. */
+function items() {
+  return menu()
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
+}
+
+function themes() {
+  return menu()
+    .getAllByRole("menuitemradio")
+    .map((item) => `${item.textContent}${item.getAttribute("aria-checked") === "true" ? " (checked)" : ""}`);
+}
+
+/** Stands in for the device's light or dark setting, which jsdom doesn't have. */
+function standInDevice(dark: boolean) {
+  vi.stubGlobal("matchMedia", () => ({ matches: dark, addEventListener() {}, removeEventListener() {} }));
+}
+
+describe("the menu button", () => {
+  it("shows the initials, and is labeled with the person's name", async () => {
+    mockApi({ "GET /me": ALEX });
+    openMenuAt();
+    expect((await menuButton()).textContent).toBe("AR");
   });
 
-  it("shows the name and email, then the three themes with the chosen one checked, then Sign out", async () => {
-    render(<Harness />);
-    await user().click(button());
-    const menu = screen.getByRole("menu");
-    expect(menu.textContent).toMatch(/^Alex Rivera.*alex@accountable\.test.*Theme.*Light.*Dark.*System.*Sign out$/);
-    expect(screen.getByRole("menuitemradio", { name: "Light" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("menuitemradio", { name: "Dark" }).getAttribute("aria-checked")).toBe("false");
+  it("still opens the menu, with the themes, Company settings and Sign out, when the backend can't say who's signed in", async () => {
+    mockApi({});
+    openMenuAt();
+    await user().click(screen.getByRole("button", { name: "Menu" }));
+    expect(themes()).toEqual(["Light (checked)", "Dark", "System"]);
+    expect(items()).toEqual(["Company settings", "Sign out"]);
+  });
+});
+
+describe("the menu", () => {
+  it("shows the name and email, the three themes with a check by the current one, Company settings and Sign out", async () => {
+    mockApi({ "GET /me": ALEX });
+    openMenuAt();
+    await user().click(await menuButton());
+
+    expect(menu().getByText("Alex Rivera")).toBeTruthy();
+    expect(menu().getByText("alex@accountable.example")).toBeTruthy();
+    expect(menu().getByText("Theme")).toBeTruthy();
+    expect(within(menu().getByRole("group", { name: "Theme" })).getAllByRole("menuitemradio")).toHaveLength(3);
+    expect(themes()).toEqual(["Light (checked)", "Dark", "System"]);
+    expect(items()).toEqual(["Company settings", "Sign out"]);
   });
 
-  it("chooses a theme", async () => {
-    render(<Harness />);
-    await user().click(button());
-    await user().click(screen.getByRole("menuitemradio", { name: "System" }));
-    expect(screen.getByTestId("theme").textContent).toBe("system");
+  it("shows the email once for someone with no display name", async () => {
+    mockApi({ "GET /me": ROBIN });
+    openMenuAt();
+    const button = await screen.findByRole("button", { name: "Menu for robin@accountable.example" });
+    expect(button.textContent).toBe("R");
+
+    await user().click(button);
+
+    expect(menu().getAllByText("robin@accountable.example")).toHaveLength(1);
   });
 
-  it("signs out", async () => {
-    const signOut = vi.fn();
-    render(<Harness onSignOut={signOut} />);
-    await user().click(button());
-    await user().click(screen.getByRole("menuitem", { name: "Sign out" }));
-    expect(signOut).toHaveBeenCalledOnce();
+  it("checks the theme saved in this browser", async () => {
+    localStorage.setItem(THEME_KEY, "system");
+    mockApi({ "GET /me": ALEX });
+    openMenuAt();
+    await user().click(await menuButton());
+    expect(themes()).toEqual(["Light", "Dark", "System (checked)"]);
   });
 
-  it("works by keyboard: Enter opens it, arrows move, Enter chooses, Escape closes it and returns focus", async () => {
-    render(<Harness />);
-    button().focus();
-    await user().keyboard("{Enter}");
-    expect(screen.getByRole("menu")).toBeTruthy();
-    // Opening by keyboard highlights the first item, Light.
-    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: "Light" }));
-    await user().keyboard("{ArrowDown}");
-    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: "Dark" }));
-    await user().keyboard("{Enter}");
-    expect(screen.getByTestId("theme").textContent).toBe("dark");
+  it("applies a theme as soon as it's chosen, saves it and closes", async () => {
+    mockApi({ "GET /me": ALEX });
+    openMenuAt();
+    const clicks = user();
+    await clicks.click(await menuButton());
+
+    await clicks.click(menu().getByRole("menuitemradio", { name: "Dark" }));
+
+    expect(root.dataset.mode).toBe("dark");
+    expect(localStorage.getItem(THEME_KEY)).toBe("dark");
     expect(screen.queryByRole("menu")).toBeNull();
 
-    await user().keyboard(" ");
-    expect(screen.getByRole("menu")).toBeTruthy();
-    await user().keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(document.activeElement).toBe(button());
+    await clicks.click(await menuButton());
+    expect(themes()).toEqual(["Light", "Dark (checked)", "System"]);
   });
 
-  it("shows an empty button until the person is known", () => {
-    render(<UserMenu person={undefined} theme="light" onThemeChange={() => {}} onSignOut={() => {}} />);
-    expect(button().textContent).toBe("");
+  it("shows the device's mode once System is chosen", async () => {
+    standInDevice(true);
+    mockApi({ "GET /me": ALEX });
+    openMenuAt();
+    const clicks = user();
+    await clicks.click(await menuButton());
+
+    await clicks.click(menu().getByRole("menuitemradio", { name: "System" }));
+
+    expect(root.dataset.mode).toBe("dark");
+    expect(localStorage.getItem(THEME_KEY)).toBe("system");
+  });
+
+  it("works by keyboard: Enter opens it, the arrow keys move, Enter chooses and Escape closes", async () => {
+    mockApi({ "GET /me": ALEX });
+    openMenuAt();
+    const button = await menuButton();
+    const keys = user();
+    await keys.tab();
+    expect(document.activeElement).toBe(button);
+
+    await keys.keyboard("{Enter}");
+    expect(document.activeElement?.textContent).toBe("Light");
+    await keys.keyboard("{ArrowDown}");
+    expect(document.activeElement?.textContent).toBe("Dark");
+    await keys.keyboard("{Enter}");
+
+    expect(root.dataset.mode).toBe("dark");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(button);
+
+    await keys.keyboard("{Enter}");
+    expect(screen.getByRole("menu")).toBeTruthy();
+    await keys.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it.each([
+    ["with the person", { "GET /me": ALEX }, "Menu for Alex Rivera"],
+    ["without the person", {}, "Menu"],
+  ])("opens the Company settings page and closes, %s", async (_case, routes, button) => {
+    startSignedIn();
+    mockApi(routes);
+    openMenuAt("/deals/7");
+    const clicks = user();
+    await clicks.click(await screen.findByRole("button", { name: button }));
+
+    await clicks.click(menu().getByRole("menuitem", { name: "Company settings" }));
+
+    expect(await screen.findByText("At /settings, signed-in")).toBeTruthy();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("signs out to the sign-in screen at the Dashboard's address", async () => {
+    startSignedIn();
+    mockApi({ "GET /me": ALEX });
+    openMenuAt("/deals/7");
+    expect(screen.getByText("At /deals/7, signed-in")).toBeTruthy();
+    const clicks = user();
+    await clicks.click(await menuButton());
+
+    await clicks.click(menu().getByRole("menuitem", { name: "Sign out" }));
+
+    expect(await screen.findByText("At /, signed-out")).toBeTruthy();
   });
 });

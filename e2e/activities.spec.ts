@@ -1,12 +1,36 @@
-import type { Page } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { addActivity, addLinkedDeal, isoDay, resetToSampleData } from "./helpers";
+import {
+  addActivity,
+  addLinkedDeal,
+  card,
+  column,
+  dropAtEnd,
+  isoDay,
+  resetToSampleData,
+  SIGNED_IN,
+  signInAs,
+} from "./helpers";
 
 test.beforeAll(resetToSampleData);
 
 function entries(page: Page) {
   return page.getByTestId("timeline-entry");
+}
+
+function isTickSaved(reply: Response, id: number) {
+  return reply.request().method() === "PATCH" && new URL(reply.url()).pathname === `/api/activities/${id}`;
+}
+
+/**
+ * A tick shows before it's saved, so a reload or a new page straight after it could
+ * cancel the save. This waits until the backend has it.
+ */
+async function savedTick(page: Page, id: number, tick: () => Promise<void>) {
+  const saved = page.waitForResponse((reply) => isTickSaved(reply, id));
+  await tick();
+  expect((await saved).ok(), "tick saved").toBe(true);
 }
 
 async function logActivity(page: Page, description: string, type = "note", followUp?: string) {
@@ -19,7 +43,10 @@ async function logActivity(page: Page, description: string, type = "note", follo
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
-test("a note, call and email can be logged from a contact and a deal, with a follow-up, and show newest first", async ({ page, request }) => {
+test("a note, call and email can be logged from a contact and a deal, with a follow-up, and show newest first", async ({
+  page,
+  request,
+}) => {
   const { deal, contact } = await addLinkedDeal(request, "Logged");
 
   await page.goto(`/contacts/${contact.id}`);
@@ -55,7 +82,10 @@ test("an activity logged with a back date lands in the right place", async ({ pa
   await expect(entries(page).nth(1)).toContainText("Last week");
 });
 
-test("an activity on a deal shows on its main contact's and organization's timelines, once each", async ({ page, request }) => {
+test("an activity on a deal shows on its main contact's and organization's timelines, once each", async ({
+  page,
+  request,
+}) => {
   const { deal, contact, organization } = await addLinkedDeal(request, "Spread");
   await addActivity(request, { deal_id: deal.id, description: "Reached everywhere" });
 
@@ -63,23 +93,6 @@ test("an activity on a deal shows on its main contact's and organization's timel
     await page.goto(path);
     await expect(entries(page).filter({ hasText: "Reached everywhere" })).toHaveCount(1);
   }
-});
-
-test("a new activity shows who added it on every timeline it's on, and a sample one shows Sample data", async ({ page, request }) => {
-  const { deal, contact, organization } = await addLinkedDeal(request, "Authored");
-  await addActivity(request, {
-    deal_id: deal.id,
-    description: "Signed by Alex",
-  });
-
-  for (const path of [`/deals/${deal.id}`, `/contacts/${contact.id}`, `/organizations/${organization.id}`]) {
-    await page.goto(path);
-    await expect(entries(page).filter({ hasText: "Signed by Alex" })).toContainText("Added by Alex Rivera");
-  }
-
-  await page.goto("/contacts?q=sam+carter");
-  await page.getByRole("link", { name: "Sam Carter" }).click();
-  await expect(entries(page).filter({ hasText: "Sample data" }).first()).toBeVisible();
 });
 
 test("a stage change shows on the deal, contact and organization timelines", async ({ page, request }) => {
@@ -99,6 +112,33 @@ test("a stage change shows on the deal, contact and organization timelines", asy
   }
 });
 
+test("each logged activity shows who logged it", async ({ page, request }) => {
+  const { deal } = await addLinkedDeal(request, "Whose words");
+  await page.goto(`/deals/${deal.id}`);
+  await logActivity(page, "Asked about the budget");
+
+  await signInAs(page, "teammate-dana-whitfield");
+  await logActivity(page, "Sent the price list");
+
+  await expect(entries(page).filter({ hasText: "Asked about the budget" })).toContainText(`by ${SIGNED_IN.name}`);
+  await expect(entries(page).filter({ hasText: "Sent the price list" })).toContainText("by Dana Whitfield");
+});
+
+test("a deal moved on the board shows who moved it on the deal's timeline", async ({ page, request }) => {
+  const { deal } = await addLinkedDeal(request, "Whose move");
+  await page.goto("/pipeline");
+  await signInAs(page, "teammate-dana-whitfield");
+  await expect(card(page, "Whose move")).toBeVisible();
+
+  const moved = page.waitForResponse((reply) => reply.url().endsWith(`/api/deals/${deal.id}/move`));
+  await dropAtEnd(page, "Whose move", "qualified");
+  expect((await moved).ok()).toBe(true);
+  await expect(column(page, "qualified").locator('[data-deal="Whose move"]')).toBeVisible();
+
+  await page.goto(`/deals/${deal.id}`);
+  await expect(entries(page).filter({ hasText: "Moved from New to Qualified" })).toContainText("by Dana Whitfield");
+});
+
 test("a stage change shows in recent activity", async ({ page, request }) => {
   const { deal } = await addLinkedDeal(request, "Recently moved");
   await request.post(`/api/deals/${deal.id}/move`, { data: { stage: "negotiation" } });
@@ -109,7 +149,10 @@ test("a stage change shows in recent activity", async ({ page, request }) => {
   await expect(entry.getByRole("link", { name: "Recently moved" })).toBeVisible();
 });
 
-test("activities can be edited and deleted from any timeline they're on, and stage-change entries can't", async ({ page, request }) => {
+test("activities can be edited and deleted from any timeline they're on, and stage-change entries can't", async ({
+  page,
+  request,
+}) => {
   const { deal, contact } = await addLinkedDeal(request, "Changing");
   await addActivity(request, { deal_id: deal.id, description: "Original words" });
   await request.post(`/api/deals/${deal.id}/move`, { data: { stage: "qualified" } });
@@ -128,7 +171,9 @@ test("activities can be edited and deleted from any timeline they're on, and sta
 
   await page.goto(`/deals/${deal.id}`);
   await page.getByRole("button", { name: "Delete Better words" }).click();
-  await expect(page.getByRole("alertdialog")).toContainText("It will be removed from every timeline and from the dashboard.");
+  await expect(page.getByRole("alertdialog")).toContainText(
+    "It will be removed from every timeline and from the dashboard.",
+  );
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete activity" }).click();
   await expect(entries(page).filter({ hasText: "Better words" })).toHaveCount(0);
 
@@ -149,12 +194,17 @@ test("show more loads entries after the first 50", async ({ page, request }) => 
   await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
 });
 
-test("a timeline longer than one reply can hold can be read to the end, on all three record pages", async ({ page, request }) => {
+test("a timeline longer than one reply can hold can be read to the end, on all three record pages", async ({
+  page,
+  request,
+}) => {
   test.slow();
   const { deal, contact, organization } = await addLinkedDeal(request, "Very busy");
   const numbers = Array.from({ length: 520 }, (_, number) => number);
   while (numbers.length > 0) {
-    await Promise.all(numbers.splice(0, 25).map((number) => addActivity(request, { deal_id: deal.id, description: `Entry ${number}` })));
+    await Promise.all(
+      numbers.splice(0, 25).map((number) => addActivity(request, { deal_id: deal.id, description: `Entry ${number}` })),
+    );
   }
 
   for (const path of [`/deals/${deal.id}`, `/contacts/${contact.id}`, `/organizations/${organization.id}`]) {
@@ -173,7 +223,12 @@ test("a timeline longer than one reply can hold can be read to the end, on all t
 test.describe("a long timeline with more showing", () => {
   async function longTimeline(page: Page, request: Parameters<typeof addLinkedDeal>[0]) {
     const { deal } = await addLinkedDeal(request, "Long one");
-    await addActivity(request, { deal_id: deal.id, description: "Oldest entry", occurred_at: "2020-01-01T09:00:00Z", follow_up_date: isoDay(30) });
+    await addActivity(request, {
+      deal_id: deal.id,
+      description: "Oldest entry",
+      occurred_at: "2020-01-01T09:00:00Z",
+      follow_up_date: isoDay(30),
+    });
     for (let number = 0; number < 54; number += 1) {
       await addActivity(request, { deal_id: deal.id, description: `Entry ${number}` });
     }
@@ -211,7 +266,11 @@ test.describe("a long timeline with more showing", () => {
   test("showing more doesn't change what's already showing", async ({ page, request }) => {
     const { deal } = await addLinkedDeal(request, "Stable order");
     for (let number = 0; number < 60; number += 1) {
-      await addActivity(request, { deal_id: deal.id, description: `Entry ${number}`, occurred_at: "2026-01-01T09:00:00Z" });
+      await addActivity(request, {
+        deal_id: deal.id,
+        description: `Entry ${number}`,
+        occurred_at: "2026-01-01T09:00:00Z",
+      });
     }
     await page.goto(`/deals/${deal.id}`);
     await expect(entries(page)).toHaveCount(50);
@@ -244,12 +303,16 @@ test("the delete dialog names the activity, and copes with a long one", async ({
 
 test("a follow-up can be ticked done on the dashboard, leaving it but not the timeline", async ({ page, request }) => {
   const { deal } = await addLinkedDeal(request, "Tick on dashboard");
-  await addActivity(request, { deal_id: deal.id, description: "Ring them back", follow_up_date: isoDay(-40) });
+  const ringBack = await addActivity(request, {
+    deal_id: deal.id,
+    description: "Ring them back",
+    follow_up_date: isoDay(-40),
+  });
 
   await page.goto("/");
   const row = page.getByTestId("follow-up").filter({ hasText: "Ring them back" });
   await expect(row).toHaveCount(1);
-  await row.getByRole("checkbox").click();
+  await savedTick(page, ringBack.id, () => row.getByRole("checkbox").click());
   await expect(row).toHaveCount(0);
 
   await page.reload();
@@ -264,11 +327,15 @@ test("a follow-up can be ticked done on the dashboard, leaving it but not the ti
 
 test("a follow-up can be ticked and unticked on a timeline", async ({ page, request }) => {
   const { deal } = await addLinkedDeal(request, "Tick on timeline");
-  await addActivity(request, { deal_id: deal.id, description: "Send the deck", follow_up_date: isoDay(2) });
+  const sendDeck = await addActivity(request, {
+    deal_id: deal.id,
+    description: "Send the deck",
+    follow_up_date: isoDay(2),
+  });
 
   await page.goto(`/deals/${deal.id}`);
   const entry = entries(page).filter({ hasText: "Send the deck" });
-  await entry.getByRole("checkbox").click();
+  await savedTick(page, sendDeck.id, () => entry.getByRole("checkbox").click());
   await expect(entry).toContainText("Done");
 
   await page.goto("/");
@@ -276,7 +343,7 @@ test("a follow-up can be ticked and unticked on a timeline", async ({ page, requ
   await expect(page.getByTestId("follow-up").filter({ hasText: "Send the deck" })).toHaveCount(0);
 
   await page.goto(`/deals/${deal.id}`);
-  await entry.getByRole("checkbox").click();
+  await savedTick(page, sendDeck.id, () => entry.getByRole("checkbox").click());
   await expect(entry.getByText("Done", { exact: true })).toHaveCount(0);
 
   await page.goto("/");
@@ -286,7 +353,11 @@ test("a follow-up can be ticked and unticked on a timeline", async ({ page, requ
 test("two quick ticks each stay gone from the dashboard", async ({ page, request }) => {
   const { deal } = await addLinkedDeal(request, "Two ticks");
   await addActivity(request, { deal_id: deal.id, description: "Quick tick one", follow_up_date: isoDay(2) });
-  await addActivity(request, { deal_id: deal.id, description: "Quick tick two", follow_up_date: isoDay(2) });
+  const two = await addActivity(request, {
+    deal_id: deal.id,
+    description: "Quick tick two",
+    follow_up_date: isoDay(2),
+  });
   await page.route(
     (url) => /\/api\/activities\/\d+$/.test(url.pathname),
     async (route) => {
@@ -308,10 +379,18 @@ test("two quick ticks each stay gone from the dashboard", async ({ page, request
     }, 5);
   });
 
+  // Ticks are saved one at a time, so the second is saved last. A row coming back would
+  // show by the time the dashboard has been read again after it.
+  let lastSaved = false;
+  const readAfterLastSave = page.waitForResponse((reply) => {
+    if (isTickSaved(reply, two.id) && reply.ok()) lastSaved = true;
+    return lastSaved && reply.request().method() === "GET" && new URL(reply.url()).pathname === "/api/dashboard";
+  });
+
   await row("Quick tick one").getByRole("checkbox").click();
   await row("Quick tick two").getByRole("checkbox").click();
   await expect(page.getByTestId("follow-up").filter({ hasText: "Quick tick" })).toHaveCount(0);
-  await page.waitForLoadState("networkidle");
+  await readAfterLastSave;
 
   expect(await page.evaluate(() => (window as unknown as { rowsSeen: number[] }).rowsSeen)).toEqual([2, 1, 0]);
 });

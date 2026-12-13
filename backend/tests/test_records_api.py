@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import JORDAN, TODAY, signed_in_as
+from conftest import TODAY
 
 ORGS = "/api/organizations"
 CONTACTS = "/api/contacts"
@@ -536,14 +536,6 @@ def test_the_largest_value_is_allowed_and_one_more_is_not(api, linked):
     assert api.get("/api/dashboard").json()["open_pipeline"] == limit
 
 
-def test_an_organizations_open_value_can_pass_32_bits(api, linked):
-    organization, contact = linked
-    for _ in range(3):
-        api.post(DEALS, json=new_deal(organization, contact, value=1_000_000_000_000))
-    row = next(row for row in api.get(ORGS).json() if row["id"] == organization)
-    assert row["open_value"] == 3_000_000_000_000
-
-
 @pytest.mark.parametrize(
     "path, field",
     [
@@ -559,8 +551,10 @@ def test_an_organizations_open_value_can_pass_32_bits(api, linked):
         (ACTIVITIES, "description"),
     ],
 )
-def test_text_the_database_cant_store_is_refused(api, linked, make, path, field):
-    """JSON can carry half of a two-part character, which has no valid encoding."""
+@pytest.mark.parametrize("text", ["\ud800", "\x00", "Acme\x00 Ltd"], ids=["no encoding", "NUL", "NUL inside"])
+def test_text_the_database_cant_store_is_refused(api, linked, make, path, field, text):
+    """JSON can carry half of a two-part character, which has no valid encoding, and
+    a NUL, which Postgres refuses in text."""
     organization, contact = linked
     good = {
         ORGS: {"name": "Acme"},
@@ -568,9 +562,27 @@ def test_text_the_database_cant_store_is_refused(api, linked, make, path, field)
         DEALS: new_deal(organization, contact),
         ACTIVITIES: {"description": "Called", "deal_id": make.deal()},
     }[path]
-    body = json.dumps({**good, field: "\ud800"})
+    body = json.dumps({**good, field: text})
     reply = api.post(path, content=body, headers={"content-type": "application/json"})
     assert field in error_fields(reply)
+
+
+@pytest.mark.parametrize(
+    "path, field", [(ORGS, "notes"), (CONTACTS, "job_title"), (DEALS, "name"), (ACTIVITIES, "description")]
+)
+def test_an_edit_with_a_nul_is_refused_and_changes_nothing(api, linked, make, path, field):
+    organization, contact = linked
+    record = {
+        ORGS: organization,
+        CONTACTS: contact,
+        DEALS: make.deal(),
+        ACTIVITIES: make.activity(deal_id=make.deal()),
+    }[path]
+    before = api.get(f"{path}/{record}").json() if path != ACTIVITIES else None
+    reply = api.patch(f"{path}/{record}", json={field: "Before\x00after"})
+    assert error_fields(reply) == {field: "Use plain text here"}
+    if before is not None:
+        assert api.get(f"{path}/{record}").json() == before
 
 
 def test_ordinary_accents_and_emoji_are_kept(api):
@@ -616,104 +628,3 @@ def test_a_deleted_records_id_is_never_used_again(api, make):
         first = api.post(route, json=body).json()["id"]
         assert api.delete(f"{route}/{first}").status_code == 204
         assert api.post(route, json=body).json()["id"] > first, route
-
-
-# Who added it and who last changed it (U11, U12, U13)
-
-PEOPLE_FIELDS = ("created_at", "created_by_name", "updated_at", "updated_by_name")
-
-
-def added_records(api, linked) -> dict[str, str]:
-    organization, contact = linked
-    added_deal = api.post(DEALS, json=new_deal(organization, contact)).json()["id"]
-    return {
-        "organizations": f"{ORGS}/{api.post(ORGS, json={'name': 'Acme'}).json()['id']}",
-        "contacts": f"{CONTACTS}/{api.post(CONTACTS, json={'name': 'Sam', 'organization_id': organization}).json()['id']}",
-        "deals": f"{DEALS}/{added_deal}",
-        "activities": f"{ACTIVITIES}/{api.post(ACTIVITIES, json={'deal_id': added_deal, 'description': 'Called'}).json()['id']}",
-    }
-
-
-def test_adding_records_the_signed_in_person_as_adder_and_changer(api, linked):
-    for kind, path in added_records(api, linked).items():
-        reply = api.get(path).json() if kind != "activities" else api.patch(path, json={}).json()
-        assert reply["created_by_name"] == "Alex Rivera", kind
-        assert reply["updated_by_name"] == "Alex Rivera", kind
-        assert all(field in reply for field in PEOPLE_FIELDS), kind
-        if kind != "activities":
-            # So the record page can tell it hasn't changed since it was added.
-            assert reply["updated_at"] == reply["created_at"], kind
-
-
-@pytest.mark.parametrize(
-    "kind, change",
-    [
-        ("organizations", {"industry": "Retail"}),
-        ("contacts", {"job_title": "Buyer"}),
-        ("deals", {"value": 5}),
-        ("activities", {"follow_up_done": True}),
-    ],
-)
-def test_editing_changes_only_who_last_changed_it(api, linked, kind, change):
-    path = added_records(api, linked)[kind]
-    reply = api.patch(path, json=change, headers=signed_in_as(JORDAN)).json()
-    assert reply["created_by_name"] == "Alex Rivera"
-    assert reply["updated_by_name"] == "jordan@accountable.test"
-    assert reply["updated_at"] > reply["created_at"]
-
-
-def test_deleting_an_organization_records_who_blanked_its_links(api, linked):
-    organization, contact = linked
-    deal = api.post(DEALS, json=new_deal(organization, contact)).json()["id"]
-    by_alex = api.post(CONTACTS, json={"name": "Sam", "organization_id": organization}).json()["id"]
-    before = api.get(f"{CONTACTS}/{by_alex}").json()["updated_at"]
-
-    assert api.delete(f"{ORGS}/{organization}", headers=signed_in_as(JORDAN)).status_code == 204
-
-    for path in (f"{CONTACTS}/{by_alex}", f"{DEALS}/{deal}"):
-        reply = api.get(path).json()
-        assert reply["organization_id"] is None, path
-        assert reply["created_by_name"] == "Alex Rivera", path
-        assert reply["updated_by_name"] == "jordan@accountable.test", path
-    assert api.get(f"{CONTACTS}/{by_alex}").json()["updated_at"] > before
-
-
-def test_deleting_a_contact_records_who_blanked_their_deals_main_contact(api, linked):
-    organization, _ = linked
-    contact = api.post(CONTACTS, json={"name": "Sam", "organization_id": organization}).json()["id"]
-    deal = api.post(DEALS, json=new_deal(organization, contact)).json()["id"]
-    untouched = api.post(DEALS, json=new_deal(organization, linked[1], name="Someone else's")).json()["id"]
-
-    assert api.delete(f"{CONTACTS}/{contact}", headers=signed_in_as(JORDAN)).status_code == 204
-
-    reply = api.get(f"{DEALS}/{deal}").json()
-    assert reply["main_contact_id"] is None
-    assert reply["updated_by_name"] == "jordan@accountable.test"
-    assert reply["updated_at"] > reply["created_at"]
-    assert api.get(f"{DEALS}/{untouched}").json()["updated_by_name"] == "Alex Rivera"
-
-
-def test_sample_records_have_no_one_recorded(api, make):
-    organization = make.organization()
-    contact = make.contact(organization_id=organization)
-    deal = make.deal(organization_id=organization, main_contact_id=contact)
-    activity = make.activity(deal_id=deal)
-    for path in (f"{ORGS}/{organization}", f"{CONTACTS}/{contact}", f"{DEALS}/{deal}"):
-        reply = api.get(path).json()
-        assert (reply["created_by_name"], reply["updated_by_name"]) == (None, None), path
-        assert reply["created_at"].endswith("Z") and reply["updated_at"].endswith("Z")
-    assert api.patch(f"{ACTIVITIES}/{activity}", json={}).json()["created_by_name"] is None
-
-
-@pytest.mark.parametrize("path", [ORGS, CONTACTS, DEALS])
-def test_lists_carry_who_added_each_row(api, linked, path):
-    added_records(api, linked)
-    rows = api.get(path).json()
-    assert {row["created_by_name"] for row in rows} >= {"Alex Rivera"}
-    assert all(field in row for row in rows for field in PEOPLE_FIELDS)
-
-
-def test_a_removed_person_keeps_their_name_on_what_they_added(api, linked):
-    path = added_records(api, linked)["organizations"]
-    # Removed in Supabase: they can't sign in, but their row stays.
-    assert api.get(path, headers=signed_in_as(JORDAN)).json()["created_by_name"] == "Alex Rivera"

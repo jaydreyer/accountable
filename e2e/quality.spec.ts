@@ -1,11 +1,38 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { addActivity, addLinkedDeal, card, column, dropAtEnd, isoDay, resetToSampleData } from "./helpers";
+import {
+  SIGNED_IN,
+  addActivity,
+  addBill,
+  addLinkedDeal,
+  addOrganization,
+  addProduct,
+  addQuote,
+  card,
+  column,
+  dropAtEnd,
+  findProduct,
+  isoDay,
+  resetToSampleData,
+  saveDraft,
+  sendQuote,
+  startInvoice,
+} from "./helpers";
 
 test.beforeAll(resetToSampleData);
 
-const SECTIONS = ["/", "/organizations", "/contacts", "/deals", "/pipeline"];
+const SECTIONS = [
+  "/",
+  "/organizations",
+  "/contacts",
+  "/deals",
+  "/pipeline",
+  "/products",
+  "/quotes",
+  "/invoices",
+  "/bills",
+];
 const SIZES = [
   { width: 1280, height: 720 },
   { width: 1440, height: 900 },
@@ -13,11 +40,42 @@ const SIZES = [
 
 async function recordPaths(request: APIRequestContext) {
   const get = async (route: string) => (await (await request.get(`/api${route}`)).json())[0].id;
+  const quotes: { id: number; status: string }[] = await (await request.get("/api/quotes")).json();
   return [
     `/organizations/${await get("/organizations")}`,
     `/contacts/${await get("/contacts")}`,
     `/deals/${await get("/deals")}`,
+    `/products/${await get("/products")}`,
+    `/quotes/${quotes[quotes.length - 1].id}`,
+    `/quotes/${quotes.find((quote) => quote.status === "draft")!.id}`,
+    ...(await invoicePaths(request)),
+    `/bills/${await get("/bills")}`,
   ];
+}
+
+/** A draft on a deal of its own, with two lines from the sample price list. */
+async function addDraft(request: APIRequestContext, name: string) {
+  const { deal } = await addLinkedDeal(request, name, { stage: "proposal" });
+  const product = await findProduct(request, "Standard license, per user per year");
+  const line = { product_id: product.id, quantity: 2, unit_price_cents: product.unit_price_cents };
+  return addQuote(request, deal.id, [line, line]);
+}
+
+/** A draft's page and an issued invoice's, from the sample invoices. */
+async function invoicePaths(request: APIRequestContext) {
+  const invoices: { id: number; shows_as: string }[] = await (await request.get("/api/invoices")).json();
+  const first = (shows: string) => invoices.find((invoice) => invoice.shows_as === shows)!.id;
+  return [`/invoices/${first("draft")}`, `/invoices/${first("part_paid")}`];
+}
+
+function sidewaysOverflow(page: Page) {
+  return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+}
+
+/** The Company settings page, once its form has the settings in it. */
+async function openSettings(page: Page) {
+  await page.goto("/settings");
+  await expect(page.getByLabel("Company name")).toHaveValue(/./);
 }
 
 for (const size of SIZES) {
@@ -26,53 +84,121 @@ for (const size of SIZES) {
     for (const path of [...SECTIONS, ...(await recordPaths(request))]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow, path).toBeLessThanOrEqual(0);
+      expect(await sidewaysOverflow(page), path).toBeLessThanOrEqual(0);
     }
+    await openSettings(page);
+    expect(await sidewaysOverflow(page), "/settings").toBeLessThanOrEqual(0);
   });
 }
 
-const MODES = ["light", "dark"] as const;
+test("the top bar's sections show their icons from 1536px wide, and only their labels below", async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 900 });
+  await page.goto("/");
+  const links = page.getByRole("navigation", { name: "Sections" }).getByRole("link");
+  await expect(links).toHaveCount(9);
+  for (const link of await links.all()) await expect(link.locator("svg")).toBeVisible();
 
-/** Opens every page in this test in the given mode, as if it had been chosen before. */
-async function openIn(page: Page, mode: (typeof MODES)[number]) {
-  if (mode === "dark") await page.addInitScript(() => localStorage.setItem("accountable-mode", "dark"));
-}
+  for (const width of [1535, 1440, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const link of await links.all()) await expect(link.locator("svg"), `${width}px`).toBeHidden();
+  }
+});
 
-for (const mode of MODES) {
-  test(`in ${mode} mode, a walk through every screen and main action logs no console errors`, async ({
-    page,
-    request,
-  }) => {
-    await openIn(page, mode);
-    const { deal, contact, organization } = await addLinkedDeal(request, `Walked ${mode}`);
-    for (const path of SECTIONS) {
-      await page.goto(path);
-      await page.waitForLoadState("networkidle");
-    }
-    for (const path of [`/organizations/${organization.id}`, `/contacts/${contact.id}`, `/deals/${deal.id}`]) {
-      await page.goto(path);
-      await page.getByRole("button", { name: "Edit", exact: true }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-      await page.getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(page.getByRole("alertdialog")).toContainText("This can't be undone.");
-      await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
-    }
-    await page.goto(`/deals/${deal.id}`);
-    await page.getByRole("button", { name: "Log activity" }).click();
-    await page.getByRole("dialog").getByLabel("Description").fill("Walked through it");
-    await page.getByRole("dialog").getByRole("button", { name: "Save activity" }).click();
-    await expect(page.getByTestId("timeline-entry").first()).toContainText("Walked through it");
-
-    await page.goto("/pipeline");
-    await expect(card(page, `Walked ${mode}`)).toBeVisible();
-    await dropAtEnd(page, `Walked ${mode}`, "lost");
-    await expect(column(page, "lost").locator(`[data-deal="Walked ${mode}"]`)).toBeVisible();
+test("a walk through every screen and main action logs no console errors", async ({ page, request }) => {
+  const { deal, contact, organization } = await addLinkedDeal(request, "Walked");
+  // From a supplier of its own, because a bill holds its organization, whose delete would then be refused.
+  const supplier = await addOrganization(request, "Walked Supplies");
+  const bill = await addBill(request, { organization_id: supplier.id, bill_number: "WALK-1" });
+  for (const path of SECTIONS) {
+    await page.goto(path);
     await page.waitForLoadState("networkidle");
-  });
-}
+  }
+  for (const path of [
+    `/organizations/${organization.id}`,
+    `/contacts/${contact.id}`,
+    `/deals/${deal.id}`,
+    `/bills/${bill.id}`,
+  ]) {
+    await page.goto(path);
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("This can't be undone.");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  }
+  await page.goto(`/deals/${deal.id}`);
+  await page.getByRole("button", { name: "Log activity" }).click();
+  await page.getByRole("dialog").getByLabel("Description").fill("Walked through it");
+  await page.getByRole("dialog").getByRole("button", { name: "Save activity" }).click();
+  await expect(page.getByTestId("timeline-entry").first()).toContainText("Walked through it");
+
+  await page.goto(`/bills/${bill.id}`);
+  await page.getByRole("button", { name: "Mark paid" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Mark paid" }).click();
+  await expect(page.getByRole("button", { name: "Mark unpaid" })).toBeVisible();
+
+  await page.goto("/pipeline");
+  await expect(card(page, "Walked")).toBeVisible();
+  await dropAtEnd(page, "Walked", "lost");
+  await expect(column(page, "lost").locator('[data-deal="Walked"]')).toBeVisible();
+  await page.waitForLoadState("networkidle");
+
+  // A quote: a draft saved, each of its dialogs opened, and a sent one's Accept.
+  const draft = await addDraft(request, "Quoted");
+  await page.goto(`/quotes/${draft.id}`);
+  await page.locator("#quote-line-0-quantity").fill("3");
+  const quoteSaved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" && new URL(response.url()).pathname === `/api/quotes/${draft.id}`,
+  );
+  await page.getByRole("button", { name: "Save quote" }).click();
+  expect((await quoteSaved).ok()).toBe(true);
+  await expect(page.getByText("Quote saved.")).toBeVisible();
+  for (const [button, asks] of [
+    ["Mark as sent", "as sent?"],
+    ["Decline", "Decline "],
+  ]) {
+    await page.getByRole("button", { name: button, exact: true }).click();
+    await expect(page.getByRole("alertdialog")).toContainText(asks);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  }
+  await sendQuote(request, draft.id);
+  await page.goto(`/quotes/${draft.id}`);
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("will move to Won");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  await page.goto("/quotes");
+  await page.getByRole("button", { name: "New quote" }).click();
+  await expect(page.getByRole("dialog", { name: "New quote" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // An invoice: a draft's Add line and Issue invoice, and an issued one's Record payment.
+  const [invoiceDraft, issued] = await invoicePaths(request);
+  await page.goto(invoiceDraft);
+  await page.getByRole("button", { name: "Add line" }).click();
+  await expect(page.getByPlaceholder("Search products")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Issue invoice" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("Once it's issued, it can't be changed.");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  await page.goto(issued);
+  await page.getByRole("button", { name: "Record payment" }).click();
+  await expect(page.getByRole("dialog", { name: "Record payment" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // A save with nothing changed, which leaves the settings as they were.
+  await openSettings(page);
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "PATCH" && new URL(response.url()).pathname === "/api/settings",
+  );
+  await page.getByRole("button", { name: "Save settings" }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+});
 
 async function tabThrough(page: Page, presses: number) {
   const reached = new Set<string>();
@@ -82,8 +208,14 @@ async function tabThrough(page: Page, presses: number) {
       const element = document.activeElement as HTMLElement | null;
       if (!element || element === document.body) return null;
       const style = getComputedStyle(element);
+      // cmdk labels its input through a hidden label element, and a checkbox sits in its label.
+      const labelledBy = element.getAttribute("aria-labelledby");
+      const label =
+        element.getAttribute("aria-label") ??
+        (labelledBy && document.getElementById(labelledBy)?.textContent) ??
+        (element as HTMLInputElement).labels?.[0]?.textContent;
       return {
-        name: `${element.tagName} ${element.getAttribute("aria-label") ?? element.textContent?.trim().slice(0, 30)}`,
+        name: `${element.tagName} ${label || element.textContent?.trim().slice(0, 30)}`,
         ring: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2,
       };
     });
@@ -94,39 +226,174 @@ async function tabThrough(page: Page, presses: number) {
   return reached;
 }
 
-for (const mode of MODES) {
-  test(`in ${mode} mode, every control can be reached by Tab and shows a focus ring`, async ({ page }) => {
-    await openIn(page, mode);
-    await page.goto("/organizations");
-    await expect(page.locator("tbody tr").first()).toBeVisible();
-    const table = await tabThrough(page, 21);
-    for (const name of [
-      "A Dashboard",
-      "A Deals",
-      "INPUT Search organizations, contacts and deals",
-      "BUTTON Your account",
-      "BUTTON Add organization",
-      "INPUT Search organizations",
-      "BUTTON Name",
-    ]) {
-      expect([...table], name).toContain(name);
-    }
-    expect([...table].some((name) => name.startsWith("BUTTON Edit "))).toBe(true);
-    expect([...table].some((name) => name.startsWith("BUTTON Delete "))).toBe(true);
+test("every control can be reached by Tab and shows a focus ring", async ({ page }) => {
+  await page.goto("/organizations");
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  // Past the nine sections, the Copilot, the search box, the menu, Add, the table's search and its headings.
+  const table = await tabThrough(page, 25);
+  for (const name of [
+    "A Dashboard",
+    "A Deals",
+    "A Products",
+    "A Bills",
+    "BUTTON Copilot",
+    "INPUT Search organizations, contacts, deals and products",
+    `BUTTON Menu for ${SIGNED_IN.name}`,
+    "BUTTON Add organization",
+    "INPUT Search organizations",
+    "BUTTON Name",
+  ]) {
+    expect([...table], name).toContain(name);
+  }
+  expect([...table].some((name) => name.startsWith("BUTTON Edit "))).toBe(true);
+  expect([...table].some((name) => name.startsWith("BUTTON Delete "))).toBe(true);
 
-    await page.goto("/");
-    await expect(page.getByTestId("follow-up").first()).toBeVisible();
-    const dashboard = await tabThrough(page, 16);
-    expect([...dashboard].some((name) => name.startsWith("INPUT Mark "))).toBe(true);
-    expect([...dashboard]).toContain("A Open the pipeline");
+  await page.goto("/");
+  await expect(page.getByTestId("follow-up").first()).toBeVisible();
+  const dashboard = await tabThrough(page, 23);
+  expect([...dashboard].some((name) => name.startsWith("INPUT Mark "))).toBe(true);
+  expect([...dashboard]).toContain("A Open the pipeline");
 
-    await page.goto("/pipeline");
-    await expect(page.locator("[data-deal]").first()).toBeVisible();
-    const board = await tabThrough(page, 10);
-    expect([...board].some((name) => name.startsWith("BUTTON Add deal to "))).toBe(true);
-    expect([...board].some((name) => name.startsWith("A $"))).toBe(true);
-  });
+  await page.goto("/pipeline");
+  await expect(page.locator("[data-deal]").first()).toBeVisible();
+  const board = await tabThrough(page, 17);
+  expect([...board].some((name) => name.startsWith("BUTTON Add deal to "))).toBe(true);
+  expect([...board].some((name) => name.startsWith("A $"))).toBe(true);
+
+  await page.goto("/products");
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  const products = await tabThrough(page, 21);
+  for (const name of ["BUTTON Add product", "INPUT Search products", "INPUT Show archived (2)", "BUTTON Unit price"]) {
+    expect([...products], name).toContain(name);
+  }
+  expect([...products].some((name) => name.startsWith("BUTTON Archive "))).toBe(true);
+
+  await page.goto("/bills");
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  const bills = await tabThrough(page, 28);
+  for (const name of ["BUTTON Add bill", "INPUT Search bills", "BUTTON Total"]) {
+    expect([...bills], name).toContain(name);
+  }
+  for (const filter of ["All", "Unpaid", "Overdue", "Paid"]) {
+    expect(
+      [...bills].some((name) => name.startsWith(`BUTTON ${filter} (`)),
+      filter,
+    ).toBe(true);
+  }
+  expect([...bills].some((name) => name.startsWith("BUTTON Mark paid bill "))).toBe(true);
+});
+
+test("a draft quote's form can be tabbed through, with a focus ring on each control", async ({ page, request }) => {
+  const draft = await addDraft(request, "Tabbed");
+  await page.goto(`/quotes/${draft.id}`);
+  await expect(page.getByLabel("Valid until")).toBeVisible();
+  await page.getByRole("button", { name: "Download PDF" }).focus();
+  const reached = await tabThrough(page, 18);
+  for (const name of [
+    "INPUT Valid until",
+    "BUTTON Remove Standard license, per user per year",
+    "TEXTAREA Description",
+    "INPUT Quantity",
+    "INPUT Unit price",
+    "BUTTON Add product",
+  ]) {
+    expect([...reached], name).toContain(name);
+  }
+});
+
+/** How many lines each element's text takes up. */
+function linesOf(elements: Locator) {
+  return elements.evaluateAll((found) =>
+    found.map((element) => {
+      const tops = new Set<number>();
+      for (const node of element.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) tops.add(Math.round(rect.top));
+      }
+      return tops.size;
+    }),
+  );
 }
+
+test("the top bar stays on one line at 1280 by 720, even with the widest date", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 10, 30, 12, 0) });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/products");
+  const bar = page.getByRole("banner");
+  await expect(bar).toContainText("Nov 30, 2026");
+  await expect(bar.getByRole("button", { name: `Menu for ${SIGNED_IN.name}` })).toBeVisible();
+
+  expect((await bar.boundingBox())!.height).toBe(56);
+  expect(await linesOf(bar.getByRole("navigation", { name: "Sections" }).getByRole("link"))).toEqual([
+    1, 1, 1, 1, 1, 1, 1, 1, 1,
+  ]);
+  const date = bar.getByText("Nov 30, 2026");
+  expect(await linesOf(date)).toEqual([1]);
+  for (const part of [
+    bar.getByRole("navigation", { name: "Sections" }),
+    bar.getByRole("button", { name: "Copilot" }),
+    bar.getByRole("combobox"),
+    date,
+    bar.getByRole("button", { name: `Menu for ${SIGNED_IN.name}` }),
+  ]) {
+    const box = (await part.boundingBox())!;
+    const barBox = (await bar.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(barBox.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(barBox.y + barBox.height);
+    expect(box.x + box.width).toBeLessThanOrEqual(barBox.x + barBox.width);
+  }
+});
+
+test("the Company settings form can be tabbed through in order, with a focus ring on each box", async ({ page }) => {
+  await openSettings(page);
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: `Menu for ${SIGNED_IN.name}` })
+    .focus();
+  const reached = [...(await tabThrough(page, 10))];
+  expect(reached).toEqual([
+    "BUTTON Save settings",
+    "INPUT Company name",
+    "TEXTAREA Address",
+    "INPUT Email",
+    "INPUT Phone",
+    "INPUT Tax label",
+    "INPUT Tax rate",
+    "INPUT Payment terms",
+    "INPUT Quote prefix",
+    "INPUT Invoice prefix",
+  ]);
+});
+
+test("a draft's form can be tabbed through in order, with a focus ring on each box and button", async ({
+  page,
+  request,
+}) => {
+  const { deal } = await addLinkedDeal(request, "Tabbed", { stage: "won", close_date: isoDay() });
+  const product = await addProduct(request, "Tabbed license");
+  const draft = await startInvoice(request, deal.id);
+  await saveDraft(request, draft.id, { lines: [{ product_id: product.id }] });
+  await page.goto(`/invoices/${draft.id}`);
+  await expect(page.getByTestId("draft-line")).toHaveCount(1);
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: `Menu for ${SIGNED_IN.name}` })
+    .focus();
+  const reached = [...(await tabThrough(page, 9))];
+  expect(reached).toEqual([
+    "BUTTON Delete draft",
+    "BUTTON Save draft",
+    "BUTTON Issue invoice",
+    "TEXTAREA Bill to",
+    "BUTTON Remove Tabbed license",
+    "TEXTAREA Description",
+    "INPUT Quantity",
+    "INPUT Unit price",
+    "BUTTON Add line",
+  ]);
+});
 
 /** Opens the dashboard from another screen and records the revenue line on every frame while it mounts. */
 async function lineFrames(page: Page) {
@@ -161,7 +428,9 @@ test("with reduced motion set, nothing animates", async ({ page }) => {
   await page.goto("/deals");
   await page.getByRole("button", { name: "Add deal" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  const running = await page.evaluate(() => document.getAnimations().filter((item) => item.playState === "running").length);
+  const running = await page.evaluate(
+    () => document.getAnimations().filter((item) => item.playState === "running").length,
+  );
   expect(running).toBe(0);
 });
 
@@ -177,16 +446,15 @@ test("after the browser reports offline, a drag and a follow-up tick still save"
 
   await dropAtEnd(page, "Offline drag", "qualified");
   await expect(column(page, "qualified").locator('[data-deal="Offline drag"]')).toBeVisible();
-  await expect
-    .poll(async () => (await (await request.get(`/api/deals/${deal.id}`)).json()).stage)
-    .toBe("qualified");
+  await expect.poll(async () => (await (await request.get(`/api/deals/${deal.id}`)).json()).stage).toBe("qualified");
 
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Dashboard" }).click();
   await page.getByTestId("follow-up").filter({ hasText: "Offline tick" }).getByRole("checkbox").click();
   await expect
     .poll(async () => {
       const timeline = await (await request.get(`/api/deals/${deal.id}/timeline`)).json();
-      return timeline.entries.find((entry: { description: string }) => entry.description === "Offline tick").follow_up_done;
+      return timeline.entries.find((entry: { description: string }) => entry.description === "Offline tick")
+        .follow_up_done;
     })
     .toBe(true);
 });
@@ -195,7 +463,9 @@ test("the run uses the installed Chrome", async ({ page, browser, browserName })
   expect(browserName).toBe("chromium");
   await page.goto("/");
   const brands = await page.evaluate(() =>
-    (navigator as Navigator & { userAgentData: { brands: { brand: string }[] } }).userAgentData.brands.map((item) => item.brand),
+    (navigator as Navigator & { userAgentData: { brands: { brand: string }[] } }).userAgentData.brands.map(
+      (item) => item.brand,
+    ),
   );
   expect(brands).toContain("Google Chrome");
   expect(browser.version()).toMatch(/^\d+\./);

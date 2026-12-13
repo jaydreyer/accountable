@@ -1,51 +1,239 @@
-import base64
-import hashlib
-import os
-import re
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
-from pathlib import Path
-from urllib.parse import urlsplit
+"""The app: its routes, the checks every request goes through, and what runs as it starts.
 
-from fastapi import Depends, FastAPI, Request
+`make_app` builds it for whichever copy the settings name (C8), so tests can build
+the shared app's routes on their own SQLite database, with a stand-in for Supabase's keys.
+"""
+
+import os
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path, PurePath, PurePosixPath
+
+import jwt
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from accountable import auth, cli, db, users
-from accountable.crm import schemas
-from accountable.crm.routers import activities, contacts, dashboard, deals, meta, organizations, search
+from accountable import api, auth, cli, db, search, settings, users
+from accountable.bills import router as bills
+from accountable.bills import schemas as bills_schemas
+from accountable.bills import tables as bills_tables
+from accountable.company import router as company_settings
+from accountable.company import schemas as company_schemas
+from accountable.copilot import router as copilot
+from accountable.crm import schemas as crm_schemas
+from accountable.crm import search as crm_search
+from accountable.crm.routers import activities, contacts, dashboard, deals, meta, organizations
+from accountable.holds import Hold
+from accountable.invoices import schemas as invoices_schemas
+from accountable.invoices import tables as invoices_tables
+from accountable.invoices.routers import invoices, money, payments, pdf
+from accountable.products import router as products
+from accountable.products import schemas as products_schemas
+from accountable.products import search as products_search
+from accountable.quotes import router as quotes
+from accountable.quotes import schemas as quotes_schemas
+from accountable.quotes import tables as quotes_tables
 
-# Built by npm start and on Render. npm run dev leaves serving the frontend to Vite.
 FRONTEND = db.ROOT / "frontend" / "dist"
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-    db.prepare_database(cli.fill_sample)
-    yield
-    db.dispose()
+@dataclass(frozen=True)
+class Area:
+    """A business area, as the app puts it together."""
+
+    routers: Sequence[APIRouter]
+    """Its routes, which start with the area's own words, such as /api/products, and no other area's."""
+    messages: Mapping[str, str]
+    """The messages for its fields, for a request that reached one of its routes."""
+    kinds: Sequence[search.Kind] = ()
+    """What the top bar's search finds among its records."""
+    holds: Sequence[Hold] = ()
+    """Which of its records hold a deal or an organization, so that can't be deleted (D4)."""
+
+    @property
+    def route_starts(self) -> set[str]:
+        """The words its routes start with, such as {"products"}."""
+        return {
+            route_start(f"/api{route.path}")
+            for router in self.routers
+            for route in router.routes
+            if isinstance(route, APIRoute)
+        }
 
 
-app = FastAPI(title="Accountable", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+# Every area, in the order the top bar's search shows its results. A later area joins the end.
+AREAS = [
+    Area(
+        routers=[meta.router, organizations.router, contacts.router, deals.router, activities.router, dashboard.router],
+        messages=crm_schemas.FIELD_MESSAGES,
+        kinds=crm_search.KINDS,
+    ),
+    Area(routers=[products.router], messages=products_schemas.FIELD_MESSAGES, kinds=products_search.KINDS),
+    Area(routers=[company_settings.router], messages=company_schemas.FIELD_MESSAGES),
+    Area(routers=[quotes.router], messages=quotes_schemas.FIELD_MESSAGES, holds=quotes_tables.HOLDS),
+    # Money's route comes first, so /invoices/money is never read as an invoice's id.
+    Area(
+        routers=[money.router, invoices.router, payments.router, pdf.router],
+        messages=invoices_schemas.FIELD_MESSAGES,
+        holds=invoices_tables.HOLDS,
+    ),
+    # Bills aren't searched from the top bar (K1), and each one holds its supplier (D4).
+    Area(routers=[bills.router], messages=bills_schemas.FIELD_MESSAGES, holds=bills_tables.HOLDS),
+]
+
+
+def route_start(path: str) -> str:
+    """The word a route's path starts with after /api, such as "products", or "" for /api itself."""
+    parts = PurePosixPath(path).parts
+    return parts[2] if parts[1:2] == ("api",) and len(parts) > 2 else ""
+
+
+_MESSAGES = {start: area.messages for area in AREAS for start in area.route_starts}
+
+
+def make_app(
+    shared: settings.Shared | None, *, keys: jwt.PyJWKClient | None = None, frontend: Path = FRONTEND
+) -> FastAPI:
+    """The local copy with no settings, or the shared app, serving the built frontend as well as the API."""
+    app = FastAPI(title="Accountable", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan(shared))
+    app.state.sign_in = auth.LocalSignIn() if shared is None else auth.SupabaseSignIn(shared, keys)
+    app.state.holds = [hold for area in AREAS for hold in area.holds]
+
+    # Each middleware added goes outside the ones before it, so a request meets these
+    # in the opposite order: the host, then the token, then the body's size, then its
+    # type. No cross-origin middleware is added, and tokens travel in a header, never a
+    # cookie, so another website in the same browser can't make a signed-in request.
+    app.middleware("http")(_json_only)
+    app.add_middleware(BodyLimit)
+    app.add_middleware(auth.RequireSignIn, open_paths=_local_sign_in_paths() if shared is None else ())
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts())
+    app.exception_handler(RequestValidationError)(_invalid_request)
+    app.exception_handler(api.FieldError)(_invalid_field)
+    app.exception_handler(Exception)(_unexpected_error)
+
+    app.include_router(_signed_in_routes())
+    if shared is None:
+        app.include_router(auth.local_router, prefix="/api")
+    else:
+        app.mount("/", BuiltFrontend(directory=frontend))
+    return app
 
 
 def trusted_hosts() -> list[str]:
-    """This computer, plus the onrender.com address Render gives the service."""
-    hosts = ["localhost", "127.0.0.1"]
-    render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
-    if render_host:
-        hosts.append(render_host)
-    return hosts
+    """This computer's addresses, and the shared app's onrender.com address when Render runs it."""
+    render = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    return sorted(auth.LOCAL_HOSTS) + ([render] if render else [])
 
 
-# Signing in is what keeps the records private. These stop other websites from
-# reaching the app through someone's browser. No cross-origin middleware is added.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts())
+def _local_sign_in_paths() -> list[str]:
+    return [f"/api{route.path}" for route in auth.local_router.routes if isinstance(route, APIRoute)]
 
 
-@app.middleware("http")
-async def json_only(request: Request, call_next):
+def _signed_in_routes() -> APIRouter:
+    routes = APIRouter(prefix="/api", dependencies=[Depends(auth.current_user)])
+    routes.include_router(auth.router)
+    for area in AREAS:
+        for router in area.routers:
+            routes.include_router(router)
+    routes.include_router(search.router([kind for area in AREAS for kind in area.kinds]))
+    # The Copilot owns no records, so it isn't an area. It reaches them only through the browser.
+    routes.include_router(copilot.router)
+    return routes
+
+
+def _lifespan(shared: settings.Shared | None) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        # Migrations, then on Postgres the row-level security check. Either failing stops the start.
+        db.prepare_database(cli.fill_sample)
+        if shared is None:
+            # A database from before sign-in has nobody to sign in as.
+            with db.writing() as conn:
+                users.add_missing_teammates(conn)
+        yield
+        db.dispose()
+
+    return lifespan
+
+
+class BuiltFrontend(StaticFiles):
+    """The shared app's page and files, from frontend/dist. StaticFiles keeps every
+    request inside that folder. Any address outside /api that isn't a built file gets
+    the page, so a refresh on any of the app's addresses works (W7)."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        if PurePath(path).parts[:1] == ("api",):
+            raise HTTPException(404)
+        try:
+            response = await super().get_response(path, scope)
+        except HTTPException as error:
+            if error.status_code != 404:
+                raise
+            response = await super().get_response("index.html", scope)
+        if response.media_type == "text/html":
+            # Checked with the server each time, because a browser keeping an old page
+            # would ask for built files that the next deploy has replaced.
+            response.headers["cache-control"] = "no-cache"
+        return response
+
+
+MAX_BODY_BYTES = 2 * 1024 * 1024
+TOO_BIG = "That's too big to send."
+
+
+class BodyLimit:
+    """Refuses a body over 2 MB with a 413. A logo of 1 MB in base64 is the largest the app
+    sends. The bytes are counted as they arrive, so a body sent without a Content-Length, or
+    with a false one, is caught too, then handed on to the routes as one piece."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        body = await self._read(receive)
+        if body is None:
+            await JSONResponse({"detail": TOO_BIG}, status_code=413)(scope, receive, send)
+            return
+        handed_on = False
+
+        async def replay() -> Message:
+            nonlocal handed_on
+            if handed_on:
+                return await receive()
+            handed_on = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    async def _read(receive: Receive) -> bytes | None:
+        """The whole body, or None once it passes the limit."""
+        chunks, size, more = [], 0, True
+        while more:
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > MAX_BODY_BYTES:
+                return None
+            chunks.append(chunk)
+            more = message.get("more_body", False)
+        return b"".join(chunks)
+
+
+async def _json_only(request: Request, call_next):
     if request.method in ("POST", "PUT", "PATCH"):
         content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if content_type != "application/json":
@@ -53,90 +241,26 @@ async def json_only(request: Request, call_next):
     return await call_next(request)
 
 
-@app.exception_handler(RequestValidationError)
-async def invalid_request(request: Request, error: RequestValidationError):
-    fields = schemas.field_messages(error.errors())
+def _area_messages(request: Request) -> Mapping[str, str]:
+    """The messages for the fields of the area whose route the request reached. The CRM
+    and products both have a description, and only the CRM's is required. Routes that
+    belong to no area, such as search's, have messages of their own or none."""
+    return _MESSAGES.get(route_start(request.url.path), {})
+
+
+async def _invalid_request(request: Request, error: RequestValidationError):
+    fields = api.field_messages(error.errors(), _area_messages(request))
     return JSONResponse({"detail": "Check the form.", "fields": fields}, status_code=422)
 
 
-@app.exception_handler(schemas.FieldError)
-async def invalid_field(request: Request, error: schemas.FieldError):
+async def _invalid_field(request: Request, error: api.FieldError):
     return JSONResponse({"detail": "Check the form.", "fields": error.fields}, status_code=422)
 
 
-@app.exception_handler(Exception)
-async def unexpected_error(request: Request, error: Exception):
+async def _unexpected_error(request: Request, error: Exception):
     # Always JSON, so the frontend can tell this from the proxy's empty reply
     # when the backend isn't there at all.
     return JSONResponse({"detail": "Something went wrong."}, status_code=500)
 
 
-# Every route needs a valid token, and a route that needs the person also asks for it.
-for router in (users, meta, organizations, contacts, deals, activities, dashboard, search):
-    app.include_router(router.router, prefix="/api", dependencies=[Depends(users.signed_in)])
-
-if auth.test_sign_in_wanted():
-    app.include_router(auth.stand_in_router(), prefix="/test-auth/auth/v1")
-
-
-# The built frontend
-
-INLINE_SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL)
-
-
-def _script_hashes(page: str) -> str:
-    """The theme script in index.html, allowed by its hash rather than by allowing every inline script."""
-    digests = (hashlib.sha256(script.encode()).digest() for script in INLINE_SCRIPT.findall(page))
-    return " ".join(f"'sha256-{base64.b64encode(digest).decode()}'" for digest in digests)
-
-
-def content_security_policy(page: str) -> str:
-    sign_in = urlsplit(auth.supabase_url())
-    sign_in_origin = f"{sign_in.scheme}://{sign_in.netloc}" if sign_in.scheme in ("http", "https") else ""
-    return "; ".join(
-        [
-            "default-src 'self'",
-            f"script-src 'self' {_script_hashes(page)}".strip(),
-            # Toasts and charts set styles from JavaScript, which counts as inline.
-            "style-src 'self' 'unsafe-inline'",
-            "font-src 'self'",
-            "img-src 'self' data:",
-            f"connect-src 'self' {sign_in_origin}".strip(),
-            "frame-ancestors 'none'",
-            "base-uri 'self'",
-            "form-action 'self'",
-            "object-src 'none'",
-        ]
-    )
-
-
-PAGE_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
-}
-
-
-def _built_file(path: str) -> Path | None:
-    """A file in the built frontend, never one outside it."""
-    if not path:
-        return None
-    wanted = (FRONTEND / path).resolve()
-    if wanted.is_relative_to(FRONTEND.resolve()) and wanted.is_file():
-        return wanted
-    return None
-
-
-@app.get("/{path:path}", include_in_schema=False)
-def built_frontend(path: str):
-    """The built app's files by name, and index.html for every other address, so each opens the app."""
-    index = FRONTEND / "index.html"
-    if path == "api" or path.startswith("api/") or not index.is_file():
-        return JSONResponse({"detail": "Not Found"}, status_code=404)
-    found = _built_file(path)
-    # The page itself gets its policy however it's asked for, by name included.
-    if found is not None and found != index.resolve():
-        return FileResponse(found, headers={"X-Content-Type-Options": "nosniff"})
-    page = index.read_text()
-    headers = {**PAGE_HEADERS, "Content-Security-Policy": content_security_policy(page), "Cache-Control": "no-cache"}
-    return FileResponse(index, headers=headers)
+app = make_app(settings.load())

@@ -18,13 +18,16 @@ A small team shares one Accountable on the web. Everyone signs in and works on t
 - The end-to-end tests and ui-check sign in without anyone's real password and never touch Supabase. CI needs no secrets.
 - Search ignores case and works the same on SQLite and Postgres.
 - The theme moves from the dark mode button into the menu. System follows the device's setting.
-- Accountable now needs an internet connection, for Supabase. The tests still run without one.
+- The shared app now needs an internet connection, for Supabase. `npm run dev` and the tests still run without one.
 - The app deploys to Render's free plan as one web service: FastAPI serves the built frontend and the API, migrations run when it starts, and it answers at its onrender.com address. A render.yaml describes it, with the Supabase settings entered in Render, not written in the file.
-- Every unit test, old and new, runs in under a second on this computer, because CI runs on a much slower machine. On CI, which runs 6 to 10 times slower, the limit is 5 seconds, as the project owner decided on 2026-12-10.
+- Every unit test, old and new, runs in under a second on this computer, because CI runs on a much slower machine.
 - No new dependencies unless the plan makes the case for one.
-- `npm run dev` uses the Supabase database named in .env. `npm run seed` and `npm run empty` still work against it, but before asking for `yes` they name the database they're about to wipe, because it's the whole team's data.
-- "Who added it" shows the person's display name from their Supabase user metadata if it's set, otherwise their email. The initials on the menu come from the same. Sample records show "Sample data".
-- The top-bar search shows a dropdown as you type, with matches grouped as Organizations, Contacts and Deals, a few of each, matched by name only. Picking one opens the record, and it all works by keyboard. The tables keep their own search boxes.
+
+## Decisions
+
+- **Names:** a person's name is the display name in their Supabase profile, set when they're added, and falls back to their email. The menu's initials come from the name, or from the email's first letter if there's no name.
+- **Two ways to run:** `npm run dev` runs on this computer against the local SQLite file, with the sample data and a few made-up teammates to sign in as. It needs no Supabase and no internet. A new `npm start` runs the built app the way Render does, against Supabase. `npm run seed` and `npm run empty` only ever touch the local file, so they can't wipe the team's data. ui-check checks the app that `npm run dev` starts.
+- **Today:** the team shares one time zone, set in render.yaml, and the backend's today is the date in that zone. Without the setting, it's the computer's own date, as now. Render's servers run on UTC, so without this a deal won in the evening in the Americas would get tomorrow's close date.
 
 ## Not in this change
 

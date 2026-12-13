@@ -1,10 +1,11 @@
 import { Funnel, FunnelChart, Tooltip } from "recharts";
 
+import { ChartTooltip } from "../../components/charts/ChartTooltip";
+import { useSize } from "../../components/charts/useSize";
 import { money } from "../../lib/money";
 import { STAGE_NAMES } from "../deals";
 import type { Dashboard, Stage } from "../queries";
-import { ChartTooltip } from "./ChartTooltip";
-import { FUNNEL_ROUND as ROUND, FUNNEL_SIDE as SIDE, funnelWidths, useSize } from "./geometry";
+import { FUNNEL_ROUND as ROUND, FUNNEL_SIDE as SIDE, funnelWidths } from "./geometry";
 import { STAGE_COLORS } from "./stageColors";
 
 const GAP = 2;
@@ -60,7 +61,7 @@ function Segment({ index, stages, width, height }: SegmentProps) {
         x2={funnelWidth + 10}
         y1={centerY}
         y2={centerY}
-        stroke="var(--color-rule)"
+        stroke="var(--color-line)"
         strokeDasharray="2 4"
       />
       <text
@@ -78,7 +79,7 @@ function Segment({ index, stages, width, height }: SegmentProps) {
             width={PILL.width}
             height={PILL.height}
             rx={PILL.height / 2}
-            fill="var(--color-pill)"
+            fill="var(--color-page)"
           />
           <text
             x={width - PILL.width / 2}

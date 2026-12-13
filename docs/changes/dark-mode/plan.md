@@ -1,162 +1,168 @@
 # Plan: dark mode
 
-This plan turns the dark mode parts of `docs/spec.md` into build work. IDs such as N7 are the spec's requirements. The intent wins over the spec and the spec wins over this plan, The [spec corrections](#spec-corrections) below were approved by the project owner and are already made in the spec.
+This plan turns the dark-mode intent and the spec, already updated on this branch, into build work: which files change, in what order, what could go wrong and how we'll know it works. IDs such as L2 and P6 are the spec's requirements. The intent wins over the spec and the spec wins over this plan. If the build shows the spec is wrong, fix the spec in the same commit and say so in `docs/STATUS.md`.
 
-The work is all in the frontend. The backend, the database and the API don't change, and there are no new dependencies: Tailwind 4 already supports colors that change under a selector, Sonner's `Toaster` already takes a `theme` prop, and lucide-react already has the moon and sun icons.
+Every color value comes from the spec's [Color tokens](../../spec.md#color-tokens) table. This plan names tokens but doesn't repeat their values, so there's one list to keep right.
+
+There's no backend change and no new dependency. lucide-react already has `Moon` and `Sun`, and Sonner and Tailwind already do what's needed.
 
 ## Files that change
 
-### Documents
+### Docs
 
 | File | Change |
 |---|---|
-| `docs/spec.md` | The corrections below, already made |
-| `docs/STATUS.md` | Updated after each phase |
-| `docs/changes/dark-mode/` | `dashboard-light.png`, `dashboard-dark.png`, `pipeline-light.png`, `pipeline-dark.png`, at 1440 by 900, in Phase 4 |
+| `docs/spec.md` | Already updated on this branch. Changes only if the build shows it's wrong |
+| `docs/STATUS.md` | Dark mode added to what's done, at the end |
+| `docs/changes/dark-mode/` | This plan, and `dashboard-light.png`, `dashboard-dark.png`, `pipeline-light.png` and `pipeline-dark.png` at the end |
 
-### Frontend
-
-| File | Change |
-|---|---|
-| `frontend/index.html` | A short inline script in `<head>` that reads `accountable-mode` from the browser's storage and sets `data-theme="dark"` on `<html>` before anything paints. It catches a storage error and leaves light mode. |
-| `frontend/src/styles.css` | The `@theme` block keeps every token with its light value. `[data-theme="dark"]`, in the base layer, redefines the tokens that change and sets `color-scheme: dark`, so the Tailwind utilities pick up the dark values with no second set of names. New tokens: `hover`, `won`, `on-won`, `on-bright` (Midnight in both modes), `on-strong` (white in both modes), `pill`, `slot`, `rule`, `backdrop`, `label-halo`, and the four shadows. `.btn-primary`, `.btn-danger` and `link` use tokens only. An unlayered rule points Sonner's own dark palette at the panel, ink and grid tokens. |
-| `frontend/src/lib/mode.ts` | New. The storage key, `readMode()`, `saveMode()`, and `useMode()`, which holds the mode, sets `data-theme` and saves it. Reading or saving never throws: a storage error means light mode, and the switch still works for the visit (N8). |
-| `frontend/src/components/ModeButton.tsx` | New. The icon button: moon in light mode, sun in dark, label and tooltip "Dark mode", `aria-pressed` set to whether dark mode is on. |
-| `frontend/src/components/Shell.tsx` | Adds the button after the date. Passes the mode to Sonner's `Toaster` as `theme`, so light messages keep Sonner's own look and dark ones take the tokens from `styles.css`. The current section uses `on-bright` text and the hover uses `hover`. |
-| `frontend/src/components/Chip.tsx` | `midnight` becomes `won`. Bright fills take `on-bright`, and Cerulean and Raspberry fills take `on-strong`. |
-| `frontend/src/components/ConfirmDelete.tsx`, `FormDialog.tsx`, `RecordPicker.tsx` | Shadow and backdrop tokens in place of `rgba(7,59,76,…)` and `bg-ink/40`. The picker's highlighted option uses `hover` in place of `bg-page`. |
-| `frontend/src/components/ConnectionMessage.tsx` | `on-strong` in place of `text-white` |
-| `frontend/src/components/DataTable.tsx` | Row hover uses `hover` |
-| `frontend/src/crm/Timeline.tsx` | Type icons take `on-bright` or `on-strong` |
-| `frontend/src/crm/board/Column.tsx` | Won header uses `won` and `on-won`. Bright headers take `on-bright`. The drop slot uses `slot` in place of `bg-sea-mist/50`. |
-| `frontend/src/crm/board/DealCard.tsx` | The drag shadow token |
-| `frontend/src/crm/charts/stageColors.ts` | Won uses `won` and `on-won`. Bright stages take `on-bright` and white becomes `on-strong`. |
-| `frontend/src/crm/charts/RevenueChart.tsx` | The line and the current month's dot stay Midnight through `on-bright`, and the dot's ring becomes the panel color. The month labels always sit on the Sea Green fill, so they use `on-bright`. The money labels can sit on the fill or the panel, so they use ink with a `label-halo` outline, which is invisible in light mode and black in dark. |
-| `frontend/src/crm/charts/DealsWonChart.tsx` | Bars use `won`, and the current month uses `bar-soft`. The hover band uses `hover`. |
-| `frontend/src/crm/charts/SalesFunnel.tsx` | The percentage pill uses `pill`, and the leader lines use `rule` |
-| `frontend/src/crm/charts/ChartTooltip.tsx` | The tooltip shadow token |
-| `frontend/src/crm/pages/Dashboard.tsx` | List scrollbars use `rule`. The revenue figure's backing is already `bg-panel`. |
-| `frontend/src/crm/pages/Contacts.tsx` | The status filter's current option takes `on-bright`, and its hover uses `hover` |
-| `frontend/src/lib/mode.test.ts`, `components/ModeButton.test.tsx`, `src/tokens.test.ts` | New unit tests, listed under [Proof](#proof) |
-| `frontend/src/layout.test.ts` | New rules on where colors may be written |
-| Existing unit tests that name a color class, such as `charts.test.tsx` and `board.test.tsx` | Updated to the new token names only |
-
-### End-to-end tests
+### Frontend: existing files
 
 | File | Change |
 |---|---|
-| `e2e/mode.spec.ts` | New, see [Proof](#proof) |
-| `e2e/helpers.ts` | `turnOnDarkMode(page)`, which clicks the button and waits for `data-theme` |
-| `e2e/quality.spec.ts` | The console walk and the focus ring check also run in dark mode |
+| `frontend/index.html` | A short inline script at the top of `<head>` that reads the saved mode and, for dark, sets `data-mode="dark"` and `color-scheme: dark` on `<html>` before anything draws |
+| `frontend/src/styles.css` | New tokens in `@theme`: `raised`, `on-won`, `midnight`, `line`, `focus`, `veil`, and the shadows `dialog`, `popover`, `tooltip`, `lift` and `message`. A `:root[data-mode="dark"]` block giving every token that changes its dark value. Sonner's color variables set from the tokens. The focus ring, `link`, `btn-primary` and `btn-danger` pointed at tokens. `--color-sea-mist` removed once nothing uses it |
+| `frontend/src/test-setup.ts` | Clears the saved mode, `data-mode` and `color-scheme` after each test, so one test's mode can't leak into the next |
+| `frontend/src/components/Shell.tsx` | The mode button just before the date. The current section's pill gets `text-midnight`, because it inherits ink today |
+| `frontend/src/components/Chip.tsx` | The Sea Green, Marigold and Coral tones use `text-midnight`. The `midnight` tone becomes `won`: `bg-ink text-on-won` |
+| `frontend/src/crm/StageChip.tsx` | Won uses the renamed `won` tone |
+| `frontend/src/components/FormDialog.tsx`, `ConfirmDelete.tsx` | `bg-raised`, `bg-veil` in place of `bg-ink/40`, `shadow-dialog` |
+| `frontend/src/components/RecordPicker.tsx` | `bg-raised`, `shadow-popover` |
+| `frontend/src/crm/charts/ChartTooltip.tsx` | `bg-raised`, `shadow-tooltip` |
+| `frontend/src/crm/board/DealCard.tsx` | `shadow-lift` in place of the literal shadow |
+| `frontend/src/crm/board/Column.tsx` | Sea Green, Marigold and Coral heads use `text-midnight`. Won is `bg-ink text-on-won`. The drop slot is `bg-line/50` |
+| `frontend/src/crm/Timeline.tsx` | Call, Email and Note icons use `text-midnight` |
+| `frontend/src/crm/pages/Contacts.tsx` | The selected status filter pill gets `text-midnight`, because it inherits ink today |
+| `frontend/src/crm/pages/Dashboard.tsx` | Both scrollbars use the `line` token |
+| `frontend/src/crm/charts/stageColors.ts` | Text on the bright fills is `midnight`. Won's text is `on-won`. White comes from a token, not `#ffffff` |
+| `frontend/src/crm/charts/RevenueChart.tsx` | Month labels in `midnight`. Each money label in `midnight` or ink, depending on whether it sits on the fill. The end dot ringed in `panel`, not `#fff` |
+| `frontend/src/crm/charts/geometry.ts` | A pure function that says whether a money label's middle falls on the fill, given the label's position and the fill's height at the right-hand edge |
+| `frontend/src/crm/charts/SalesFunnel.tsx` | Leader lines use the `line` token |
 
-### Spec corrections
+`DealsWonChart.tsx` and `PipelineBand.tsx` need no change: they already use tokens that will take dark values (ink, `bar-soft`, grid, muted, page) or go through `stageColors.ts`.
 
-A close read of the code against the spec found these. The project owner approved them, and they're made in `docs/spec.md`.
+### Frontend: new files
 
-1. **Text on bright fills stays Midnight in both modes.** Ink turns to Sea Mist in dark mode, which would put 1.3:1 text on Sea Green. The token table gets two rows that are the same in both modes: "On bright fill", Midnight, for text on Sea Green, Marigold, Coral and the dark Won fill; and "On strong fill", white, for text on Cerulean, Raspberry and the small chips.
-2. **The funnel's pill is Page in light mode, not Sea Mist at 50%.** Sea Mist at 50% is the pipeline's drop slot. The Pill row's light value becomes `#F0F4F5`, and a new Slot row has Sea Mist at 50% in light and `#1B3A45` in dark.
-3. **Link underline becomes Rule.** Sea Mist also draws the funnel's leader lines and the dashboard lists' scrollbars. One Rule token covers all three, with the same values.
-4. **Hover is for rows, section links and the status filter.** Icon buttons already hover to Panel, which shows against a hovered row. They keep doing that, so light mode stays the same.
-5. **N7 loses "nothing typed into an open form lost".** Dialogs are modal, so the mode button can't be reached while a form is open.
-6. **The revenue chart's month labels sit on the fill, so they're Midnight in both modes.** The line chart bullet says so.
+| File | What it holds |
+|---|---|
+| `frontend/src/lib/mode.ts` | The storage key `accountable-mode`, reading the saved mode (light if it's missing, unknown or can't be read), saving it, and applying it to `<html>` |
+| `frontend/src/components/ModeButton.tsx` | The 32px round button with lucide's `Moon` or `Sun`, labelled "Switch to dark mode" or "Switch to light mode". It keeps the mode in state, starting from the saved choice |
+| `frontend/src/lib/mode.test.ts`, `components/ModeButton.test.tsx`, `colors.test.ts` | See [Proof](#proof) |
+
+### Tests: existing files
+
+| File | Change |
+|---|---|
+| `frontend/src/components/Shell.test.tsx` | The mode button is in the bar, just before the date, on every section |
+| `frontend/src/crm/charts/geometry.test.ts` | Cases for the money-label function |
+| `frontend/src/crm/charts/charts.test.tsx` | Text colors on the fills, and the end dot's ring |
+| `e2e/quality.spec.ts` | The Tab-through counts go up by one, for the new button on every screen |
+| `e2e/mode.spec.ts` | New. See [Proof](#proof) |
 
 ## Order of work
 
-Each phase ends with `npm run check:quick` passing and `docs/STATUS.md` updated. Phase 4 ends with the full `npm run check`.
+Four phases. Each ends with `npm run check:quick` passing, and Phase 4 ends with `npm run check`. Commit at the end of each phase.
 
-### Phase 1: tokens, with light mode unchanged
+### Phase 1: light mode on tokens, with no visible change
 
-1. Before touching code, take a full-page screenshot of every screen in light mode at 1440 by 900 (the dashboard, the three tables, one record page of each kind, the pipeline, an open deal form, a delete dialog, an open picker, a message and the not-found page). Keep these in the session's scratch folder. They're for comparison, not for the repo.
-2. Restructure `styles.css` so every color is a token, add the new tokens with their light values only, and move every color in the [files above](#frontend) onto a token. No dark values yet.
-3. Add the layout rules and the light half of `tokens.test.ts`.
-4. Take the same screenshots again and compare them pixel by pixel with step 1. Any difference is a bug in this phase. Phase 1 ships nothing a person can see.
+Every color moves onto a token, still with light values only, so this phase can be proved to change nothing.
+
+1. Add the new tokens to `@theme` with their light values. `veil` is Midnight at 40%, and each shadow takes the exact value its component uses today.
+2. Replace every literal color and every misused token in the files listed above. That means `#fff`, `#ffffff`, the four `rgba(7,59,76,…)` shadows, `bg-ink/40`, every `text-ink` on Sea Green, Marigold and Coral, the two pills that inherit ink, and every use of `sea-mist`.
+3. Rename the chip's `midnight` tone to `won`.
+4. Add `colors.test.ts`.
+5. Compare light mode with `main`, as set out under [By hand](#by-hand). There's no button yet, so nothing is masked, and any difference at all is a bug.
+
+Done when the unit tests pass and the comparison shows no difference.
 
 ### Phase 2: the switch
 
-1. `lib/mode.ts` with its unit tests.
-2. The inline script in `index.html`, using the same key.
-3. `ModeButton` in the shell, and the `Toaster` theme.
-4. The dark values in `styles.css`, as the spec's token table gives them, with `color-scheme: dark`.
-5. `e2e/mode.spec.ts`, apart from the contrast walk.
+1. Add the dark block to `styles.css` with every dark value from the spec's table.
+2. Write `lib/mode.ts`, then `ModeButton.tsx`, then put the button in `Shell.tsx`.
+3. Add the inline script to `index.html`. It does only what `lib/mode.ts` does for a saved dark choice, and it fails quietly to light.
+4. Clear the mode between tests in `test-setup.ts`.
+5. Write `mode.test.ts`, `ModeButton.test.tsx` and the `Shell.test.tsx` cases. Write the first six tests of `e2e/mode.spec.ts`, which cover switching, remembering, no flash, every screen and keeping what's on screen. Raise the Tab counts in `quality.spec.ts`.
 
-At the end of this phase dark mode works but hasn't been looked at screen by screen.
+Done when the toggle works on every screen, is remembered after a reload, and a saved dark choice is in place before the app's script runs.
 
-### Phase 3: every screen in dark mode
+### Phase 3: dark mode everywhere
 
-1. Walk every screen and action in dark mode at 1440 by 900 and 1280 by 720, comparing with the spec's tokens: tables, record pages, the pipeline during a drag, the dashboard's charts and their tooltips, dialogs, pickers, messages, the date boxes' own pickers and the scrollbars.
-2. Fix what's found by changing which token a component uses, never by adding a color.
-3. The dark half of `tokens.test.ts`, the contrast walk in `mode.spec.ts`, and the dark runs in `quality.spec.ts`.
+1. Add the money-label function to `geometry.ts` and use it in `RevenueChart.tsx`. Set the month labels to `midnight` and the end dot's ring to `panel`.
+2. Set Sonner's color variables, radius and shadow from the tokens. This is also when light-mode messages change, the one planned change to light mode besides the button.
+3. Write the dark-mode contrast sweep and the remaining tests in `e2e/mode.spec.ts`. Run the sweep and fix whatever it finds. Text that inherits ink onto a bright fill is the likely kind.
+4. Walk every screen in dark mode in Chrome. That covers each section, a record page, both dialogs, a dialog on top of a dialog (F3), a picker list, a chart tooltip, a message, a drag on the board, and the date and select controls.
+
+Done when the sweep passes in both modes and the walk-through finds nothing.
 
 ### Phase 4: finish
 
-1. Save the four screenshots in `docs/changes/dark-mode/`, taken from the running app with the sample data.
-2. The by-hand check the spec describes, in both modes, including a restart and `npm run seed` while dark mode is on.
-3. `npm run check`, then `docs/STATUS.md`.
+1. Compare light mode with `main` again, masking only the mode button's area.
+2. Take the four screenshots.
+3. Walk through by hand at 1440 by 900 and 1280 by 720, in both modes.
+4. Update `docs/STATUS.md`.
+5. Run `npm run check` until it passes.
 
 ## Risks
 
-1. **Ink is used for text on bright fills.** Several places set no text color on Sea Green and inherit ink, such as the current section and the status filter, so they'd turn pale in dark mode. *Mitigation:* spec correction 1, an explicit `on-bright` everywhere a bright fill is, and the contrast walk in `mode.spec.ts`, which finds any that are missed.
-2. **A flash of light mode in development.** Under `npm run dev`, Vite delivers the CSS through JavaScript, so the page can paint before `styles.css` arrives, whatever `data-theme` says. *Mitigation:* measure it in Phase 2 with a slowed-down module request. If a flash shows, `index.html` gets one inline background color for `[data-theme="dark"]`, and a layout test keeps it equal to the Page token. That would be the only color outside `styles.css`, so the project owner is asked first. *Result:* measured in Phase 3 over three loads of the pipeline, the first paint came at or after the dark page color arrived, so no color was added to `index.html`.
-3. **Light mode drifts.** Moving every color onto tokens could change a shade or an opacity without anyone noticing. *Mitigation:* the pixel comparison in Phase 1, and `tokens.test.ts`, which pins every light value.
-4. **The storage key is written in two places**, `index.html` and `lib/mode.ts`, because the inline script runs before any module loads. *Mitigation:* a layout test fails if they differ.
-5. **Sonner styles its own toasts.** Its `theme` prop switches its own light and dark palettes, which aren't the brand's, and its styles are unlayered. *Mitigation:* an unlayered rule in `styles.css` sets Sonner's own dark variables to the panel, ink and grid tokens. Light messages keep Sonner's look, as before.
-6. **Native controls ignore the tokens.** Date and time boxes, their pop-up pickers and scrollbars are drawn by Chrome. *Mitigation:* `color-scheme: dark` under `[data-theme="dark"]`, checked by hand in Phase 3.
-7. **The top bar gets one more control.** At 1280px it could crowd the date. *Mitigation:* the existing "no screen scrolls sideways" test runs at 1280 by 720, and Phase 3 looks at it.
-8. **Each address keeps its own choice.** `localhost:5173` and `127.0.0.1:5173` are different origins to the browser. That's expected, and the tests rely on it: every Playwright test starts in a fresh context, so it starts in light mode.
-9. **Coverage.** The new code is small and the unit tests below cover every branch of `mode.ts`, so the 80% floor holds.
+Most damaging first. Where a risk says "checked", it was confirmed while writing this plan, by reading the package's source.
+
+1. **The screenshots or a by-hand run wipe real data.** Both need sample data, and `npm run seed` on the everyday database would replace the user's real records. Never seed, empty or open `data/accountable.db`. Start a separate copy of the app on a temporary database through `ACCOUNTABLE_DB`, on its own ports, the way the tests do, and close it afterwards. Phases 1 and 4.
+2. **Text disappears on the bright fills in dark mode.** Seven places put ink on Sea Green, Marigold or Coral. Once ink turns Sea Mist, that text falls to about 1.3:1. Five of them say `text-ink` and can be found by searching: the chips, the column heads, the timeline icons, `stageColors.ts` and `btn-primary`. Two inherit ink and can't be found that way: the current section's pill and the selected status filter. There may be others. Phase 1 moves all the known ones to `midnight`, and the contrast sweep in Phase 3 finds any that were missed. Phases 1 and 3.
+3. **Light mode drifts by a shade.** The intent says light mode looks exactly as it does today, apart from the button and messages. Moving values into tokens can still shift a pixel. For example, `bg-ink/40` is mixed by Tailwind in oklab, and a token written as `rgb(… / 40%)` might not come out identical. The light comparison with `main` catches this, after Phase 1 and again at the end. If a token can't match exactly, it keeps the form that does match.
+4. **A flash of light mode on every load.** Vite's dev server delivers the styles through JavaScript, so until the app's script runs, the page has no styles at all. Module scripts wait until the page has been read, so only a classic inline script at the top of `<head>` runs early enough. Setting `color-scheme: dark` there makes Chrome paint that early moment dark. The no-flash test holds back `main.tsx` and checks the page is already dark. Phase 2.
+5. **The storage key is written in two places.** The inline script in `index.html` and `lib/mode.ts` both name `accountable-mode`. If the two drift apart, the reload still ends up dark once React starts, so only the flash shows it. A Vitest case runs the script from `index.html` in jsdom with the key taken from `mode.ts`. Phase 2.
+6. **Sonner's own styles win.** Sonner adds its stylesheet to the page while the app runs (checked), so it may come after ours, and it sets its colors on `[data-sonner-toaster][data-sonner-theme='light']`. Our rule needs a more specific selector, and the end-to-end test checks the message's computed colors in both modes. Sonner gives its icons no color of their own (checked), so they take the text color. Phase 3.
+7. **The dark block loses to Tailwind's variables, or a variable is missing.** Tailwind puts `@theme` variables in its `theme` layer, and any rule outside a layer beats them, so the dark block goes outside any layer. Tailwind may only output theme variables it sees used. A token used only inside a TypeScript string, such as `var(--color-midnight)` in `stageColors.ts`, relies on Tailwind's scan finding it, as `--color-grid` does today. Check the served CSS for each new variable. `colors.test.ts` also checks that every variable the dark block sets exists in `@theme`, so a typo can't fail silently. Phases 1 and 2.
+8. **The contrast sweep has blind spots.** It reads CSS colors, so it can't judge SVG text drawn over an SVG shape, such as the revenue chart's labels on the fill. It also doesn't account for opacity. So it checks HTML text only, skips disabled controls, and allows exactly the two agreed exceptions: white on the brand's Cerulean and Raspberry fills. The chart text on fills is covered by Vitest instead. It runs in light mode too, as a control. If light mode fails it today, stop and take that to the project owner rather than change light mode. Phase 3.
+9. **Existing tests count Tab stops.** `quality.spec.ts` tabs 18, 16 and 10 times, and the new button adds a stop before each page's content. Raise each count by one, and keep every check that the controls are still reached. Phase 2.
+10. **The revenue chart has two accepted weak spots.** The spec accepts that the Sea Mist line reads as a pale rim on the fill, and that a money label lying across the top of the fill is hard to read whichever color it takes. The function decides by the label's middle and is tested right at the edge. The dark screenshot is where the project owner judges both. Phases 3 and 4.
+11. **The browser's own controls can't be tested automatically.** Date pickers and select lists open outside the page, where Playwright can't see them. The test checks they get `color-scheme: dark`, and the by-hand walk checks they look right. Phases 3 and 4.
+12. **One test's mode leaks into the next.** jsdom keeps `localStorage` and `<html>` attributes between tests in a file. `test-setup.ts` clears them after each test. Each Playwright test gets a new browser context, so it always starts in light mode. Phase 2.
 
 ## Proof
 
+`npm run check` runs everything below and fails if anything fails. The backend doesn't change, so the pytest suite stays as it is and must still pass.
+
+The intent's success criteria:
+
+1. `npm run check` passes, at the end of Phase 4.
+2. The toggle works and is remembered after a reload: `e2e/mode.spec.ts`, the first two tests below.
+3. Screenshots of the dashboard and the pipeline in both modes: [By hand](#by-hand).
+
 ### Unit tests (Vitest)
 
-`frontend/src/lib/mode.test.ts`
+| File | What it proves | Requirements |
+|---|---|---|
+| `lib/mode.test.ts` | No saved choice, an unknown value, or storage that throws on reading all give light. A saved dark choice gives dark. Saving writes the key and sets `data-mode` and `color-scheme` on `<html>`. Storage that throws on writing still switches the mode. The script in `index.html`, run in jsdom, applies a saved dark choice under the same key as `mode.ts`, and leaves light alone. | L1, L2 |
+| `components/ModeButton.test.tsx` | In light mode it shows a moon and is labelled "Switch to dark mode". A click switches to dark, saves it, and shows a sun labelled "Switch to light mode". A second click switches back. Enter and Space work as well as a click. | L1, L4, Q3 |
+| `components/Shell.test.tsx` | The mode button is in the top bar, just before the date, on every section and on a record's address. | L1 |
+| `colors.test.ts` | No app file in `frontend/src` other than `styles.css` names a color value such as `#fff`, `rgb(…)` or `hsl(…)`. Every variable set in the dark block exists in `@theme`. | Color tokens |
+| `crm/charts/geometry.test.ts` | A money label is on the fill when its middle is below the fill's top and off it when its middle is above, including the cases right at the edge and a label lying across it. | Charts |
+| `crm/charts/charts.test.tsx` | The revenue chart's month labels, and money labels below the fill's top, use `midnight`. Those above it use ink. The end dot is ringed in `panel`. Funnel and band text on Sea Green, Marigold and Coral uses `midnight`, and on Won uses `on-won`. | Charts, L5 |
 
-- Nothing stored reads as light.
-- `dark` reads as dark, and any other stored value reads as light.
-- Storage that throws on reading gives light, with nothing logged.
-- Saving dark writes `accountable-mode` and sets `data-theme="dark"` on `<html>`. Saving light sets it back.
-- Storage that throws on saving still changes `data-theme`, with nothing logged.
+The existing page, board and chart tests must still pass after the Phase 1 renames.
 
-`frontend/src/components/ModeButton.test.tsx`
+### End-to-end tests (Playwright Test)
 
-- In light mode the button is labeled "Dark mode", shows the moon and isn't pressed.
-- Clicking it presses it, shows the sun and turns dark mode on. Clicking again turns it off.
-- It works from the keyboard with Enter and Space.
+All in a new `e2e/mode.spec.ts`. They use the existing fixtures, so each one also fails on any console error it didn't expect and on any request outside the computer, which covers Q2 in dark mode. Colors are checked as computed values against the spec's table.
 
-`frontend/src/tokens.test.ts`, which reads `styles.css`
+| Test | What it proves | Requirements |
+|---|---|---|
+| The app opens in light mode, and the button switches to dark and back | A new browser starts light. A click turns the page background, the panels and the ink to their dark values, and swaps the button's label. A second click returns every one of them to light. | L1, L4 |
+| The choice is remembered after a reload | Dark survives a reload and a new tab in the same browser. Switching back to light also survives a reload. | L2 |
+| A saved dark choice is in place before the app's script runs | With `main.tsx` held back, `<html>` already has `data-mode="dark"` and `color-scheme: dark`. | L2 |
+| The button is on every screen and works there | The five sections, a deal's page, a record that no longer exists (N4), an unknown address, and with the connection message showing (N5). | L1 |
+| Switching keeps what's on screen | A search typed on Organizations, its address and the scroll position are unchanged after switching, and the page didn't reload. | L4 |
+| The button can be reached by Tab, shows a focus ring and works with Enter and Space | Tab reaches it after the five sections. Its outline is the `focus` token in each mode. Both keys switch the mode. | Q3, L1 |
+| Dialogs, picker lists, chart tooltips and messages follow the mode | In dark mode: the Add deal dialog is `raised` over the `veil`, its organization picker list is `raised`, a chart tooltip is `raised`, and the "Deal saved." message is `raised` with ink text and no outline. The date and select inputs have `color-scheme: dark`. In light mode: the same message is white with Midnight text and no outline. | L3 |
+| The Won stage and late cards take their dark colors | In dark mode, the Won column head and Won chip are Sea Mist with Midnight text, and a late card has the dark late tint. In light mode, both look as they do today. | L3, P6 |
+| Text on every screen meets the contrast rules, in both modes | Run in both modes, over the dashboard, Organizations, Contacts with a status filter on, Deals, a deal's page, the pipeline with a late card, and the Add deal dialog. Every visible HTML text is at least 4.5:1 against the background behind it, apart from the two agreed exceptions. | L5 |
 
-- Every light value is exactly the one the app had before this change, for every token that already existed.
-- Every token has a light value and a dark value, and the dark ones match the spec's token table.
-- Each text pair in the spec's table reaches its stated ratio in both modes: ink and muted ink on Panel, Page and Hover; Sea Green and Marigold text on Panel and Page; ink and muted ink on the late tint; `on-won` on `won`; `on-bright` on Sea Green, Marigold, Coral and Sea Mist; white on both small chip colors. The decision 2 exceptions are listed by name, so a new exception can't slip in.
-
-`frontend/src/layout.test.ts`, new rules
-
-- No file under `src/` apart from `styles.css` holds a hex color, `rgb(`, `rgba(`, or Tailwind's `white` or `black` color classes.
-- No file uses `bg-ink`, `fill="var(--color-ink)"` on a shape, or `bg-ink/…`, because Ink isn't a fill.
-- `index.html`'s inline script and `lib/mode.ts` use the same storage key.
-
-### End-to-end tests (Playwright)
-
-`e2e/mode.spec.ts`
-
-- **Light by default.** A fresh browser opens the dashboard in light mode: no `data-theme="dark"`, the page is `#F0F4F5`, and the button isn't pressed.
-- **The toggle works and is remembered.** Turning on dark mode changes the page to `#04232E` and the top bar to black, at once. After a reload it's still dark, and after turning it off and reloading it's light again. This is the intent's success criterion 2.
-- **No flash.** With dark mode remembered, the request for `main.tsx` is held back, and the page is checked before it's released: `<html>` already has `data-theme="dark"`.
-- **On every screen.** The button is in the top bar on the dashboard, each table, a record page of each kind, the pipeline and the not-found page, and works on each.
-- **Storage that refuses.** With the browser's storage made to throw, the button still switches modes for the visit, the console stays clean, and a reload opens in light mode.
-- **Seed and empty leave it alone.** With dark mode on, running `seed --yes` and then `empty --yes` through `dataCommand`, as `data.spec.ts` does, and reloading after each, still shows dark mode.
-- **Charts, dialogs and messages follow.** In dark mode: the Won column header, the Won chip and the bars are Sea Mist; an open deal form and a delete dialog are black; an organization picker's list is black; a saved-deal message is black with Sea Mist text.
-- **Contrast.** In dark mode, on the dashboard, a table, a record page, the pipeline and an open form, every visible piece of HTML text is checked against the nearest solid background behind it. Each one reaches 4.5:1, apart from the decision 2 exceptions, which are named.
-
-`e2e/quality.spec.ts`
-
-- The walk through every screen and main action logs no console errors, now in light and in dark mode.
-- Every control, the mode button included, can be reached by Tab and shows a focus ring, in both modes.
-- No screen scrolls sideways at 1280 by 720 with the new button in the top bar (the existing test, unchanged).
+`e2e/quality.spec.ts` keeps its existing tests, with the Tab counts raised by one.
 
 ### By hand
 
-- The Phase 1 pixel comparison shows no change in light mode apart from the button.
-- Phase 3's screen-by-screen walk in dark mode, and Phase 4's full by-hand check in both modes, as the spec describes.
-- The four screenshots are in `docs/changes/dark-mode/`. That's the intent's success criterion 3.
-- `npm run check` passes. That's success criterion 1.
+- **Light mode is unchanged.** Run `main` from a git worktree and this branch side by side, each on its own copy of the same temporary database, on the same day, with reduced motion so the charts are fully drawn. Screenshot both at 1440 by 900: the dashboard, the three tables, the three kinds of record page, the pipeline, and the Add deal dialog. Then compare them pixel by pixel. In Phase 1 nothing is masked. At the end, only the mode button's area is masked. Messages aren't on screen in these shots, and they're the one planned change. Any other difference is a bug.
+- **The four screenshots.** `dashboard-light.png`, `dashboard-dark.png`, `pipeline-light.png` and `pipeline-dark.png` go in `docs/changes/dark-mode/`. Take them at 1440 by 900 from a copy of the app on a fresh temporary database with sample data, never `data/accountable.db`, with reduced motion.
+- **A walk in Chrome.** At 1440 by 900 and 1280 by 720, in dark mode: the native date picker and select lists, the scrollbars, focus rings on the page, a panel and a dialog, the revenue line and its labels, late cards, a drag on the board with its shadow and slot, and a dialog on top of a dialog with a picker list inside.
+- **The project owner** judges the dark screenshots, especially the revenue line and the money labels on the fill, and has the final say on how it looks.

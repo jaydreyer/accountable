@@ -1,7 +1,16 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { addActivity, addContact, addDeal, addLinkedDeal, addOrganization, emptyDatabase, isoDay, resetToSampleData } from "./helpers";
+import {
+  addActivity,
+  addContact,
+  addDeal,
+  addLinkedDeal,
+  addOrganization,
+  emptyDatabase,
+  isoDay,
+  resetToSampleData,
+} from "./helpers";
 
 const API = "/api";
 
@@ -64,7 +73,9 @@ test.describe("with a small known dataset", () => {
     await expect(pipeline).toContainText("$3,650");
     await expect(pipeline).toContainText("37% of open pipeline");
 
-    await section(page, "Revenue won").getByRole("link", { name: /Revenue won in/ }).click();
+    await section(page, "Revenue won")
+      .getByRole("link", { name: /Revenue won in/ })
+      .click();
     await expect(page).toHaveURL(/\/deals\?stage=won/);
     await expect(page.locator("tbody tr")).toHaveCount(3);
 
@@ -91,7 +102,9 @@ test.describe("with a small known dataset", () => {
     await addDeal(request, "Open deal", { organization_id: other.id, main_contact_id: person.id });
 
     await page.goto("/");
-    await section(page, "Revenue won").getByRole("link", { name: /Revenue won in/ }).click();
+    await section(page, "Revenue won")
+      .getByRole("link", { name: /Revenue won in/ })
+      .click();
     await expect(page.locator("tbody tr")).toHaveCount(3);
     await expect(page.getByRole("row", { name: /Wonderland rollout/ })).toHaveCount(0);
     await expect(page.getByRole("row", { name: /Swonky Holdings/ })).toHaveCount(0);
@@ -101,7 +114,10 @@ test.describe("with a small known dataset", () => {
     await expect(page.getByRole("link", { name: "Wonderland rollout", exact: true })).toHaveCount(1);
   });
 
-  test("the won list works with search, and clearing a search with no matches shows every stage", async ({ page, request }) => {
+  test("the won list works with search, and clearing a search with no matches shows every stage", async ({
+    page,
+    request,
+  }) => {
     await knownData(request);
     await page.goto("/deals?stage=won&q=nothing-like-this");
     await expect(page.getByText("No deals match.")).toBeVisible();
@@ -110,7 +126,10 @@ test.describe("with a small known dataset", () => {
     await expect(page.locator("tbody tr").first()).toBeVisible();
   });
 
-  test("the pipeline band shows each open stage's value and count, and links to the Pipeline", async ({ page, request }) => {
+  test("the pipeline band shows each open stage's value and count, and links to the Pipeline", async ({
+    page,
+    request,
+  }) => {
     await knownData(request);
     await page.goto("/");
     await expect(page.getByTestId("band-new")).toContainText("$1,000");
@@ -140,12 +159,19 @@ test.describe("with a small known dataset", () => {
     await expect(funnel.getByText("Lost", { exact: true })).toHaveCount(0);
   });
 
-  test("follow-ups list overdue first, with the Overdue chip, a link, a tick box and the counts in the heading", async ({ page, request }) => {
+  test("follow-ups list overdue first, with the Overdue chip, a link, a tick box and the counts in the heading", async ({
+    page,
+    request,
+  }) => {
     const links = await dealFor(request)();
     const deal = await addDeal(request, "Linked deal", links);
     await addActivity(request, { deal_id: deal.id, description: "Later on", follow_up_date: isoDay(9) });
     await addActivity(request, { deal_id: deal.id, description: "Bit late", follow_up_date: isoDay(-1) });
-    await addActivity(request, { contact_id: links.main_contact_id, description: "Very late", follow_up_date: isoDay(-9) });
+    await addActivity(request, {
+      contact_id: links.main_contact_id,
+      description: "Very late",
+      follow_up_date: isoDay(-9),
+    });
     await addActivity(request, { deal_id: deal.id, description: "Due today", follow_up_date: isoDay(0) });
 
     await page.goto("/");
@@ -170,7 +196,10 @@ test.describe("with a small known dataset", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Linked deal" })).toBeVisible();
   });
 
-  test("recent activity shows the 10 newest, each with a link, and leaves out future ones", async ({ page, request }) => {
+  test("recent activity shows the 10 newest, each with a link, and leaves out future ones", async ({
+    page,
+    request,
+  }) => {
     const links = await dealFor(request)();
     const deal = await addDeal(request, "Busy deal", links);
     const hour = 3_600_000;
@@ -197,7 +226,10 @@ test.describe("with a small known dataset", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Busy deal" })).toBeVisible();
   });
 
-  test("marking a deal won updates this month's revenue and count, and a new follow-up appears", async ({ page, request }) => {
+  test("marking a deal won updates this month's revenue and count, and a new follow-up appears", async ({
+    page,
+    request,
+  }) => {
     const links = await dealFor(request)();
     const deal = await addDeal(request, "About to win", { ...links, value: 2500 });
 
@@ -223,6 +255,8 @@ test.describe("with a small known dataset", () => {
     await expect(page.getByText("No follow-ups due.")).toBeVisible();
     await expect(page.getByText("Nothing has happened yet.")).toBeVisible();
     await expect(section(page, "Open pipeline")).toContainText("0% of open pipeline");
+    await expect(page.getByText("Nothing owed.")).toBeVisible();
+    await expect(page.getByText("No payments in the last 12 months.")).toBeVisible();
     await expect(page.getByText("NaN")).toHaveCount(0);
     await expect(page.getByText("Infinity")).toHaveCount(0);
   });
@@ -231,7 +265,10 @@ test.describe("with a small known dataset", () => {
 test.describe("with the sample data", () => {
   test.beforeAll(resetToSampleData);
 
-  test("both charts cover 12 months with the current one marked so far, and each has a hover tooltip", async ({ page, request }) => {
+  test("both charts cover 12 months with the current one marked so far, and each has a hover tooltip", async ({
+    page,
+    request,
+  }) => {
     await page.goto("/");
     const months = await (await request.get(`${API}/dashboard`)).json();
     const labels: string[] = months.months.map((month: { label: string }) => month.label);
@@ -261,17 +298,65 @@ test.describe("with the sample data", () => {
     await expect(funnel.locator(".recharts-tooltip-wrapper")).toContainText("reached New");
   });
 
-  test("the dashboard fits 1440 by 900 with no page scrolling", async ({ page }) => {
+  test("the dashboard's own part fits 1440 by 900 with no scrolling, and the Money section fits below it", async ({
+    page,
+  }) => {
     await page.goto("/");
     await expect(page.getByTestId("revenue-this-month")).toBeVisible();
+    for (const name of ["Revenue won", "Open pipeline", "Deals won", "Sales funnel", "Follow-ups", "Recent activity"]) {
+      await expect(section(page, name), name).toBeInViewport({ ratio: 1 });
+    }
+    const money = page.getByRole("region", { name: "Money" });
+    await expect(money.getByRole("link", { name: /^What we owe/ })).toBeVisible();
     const sizes = await page.evaluate(() => ({
-      height: document.documentElement.scrollHeight,
       windowHeight: window.innerHeight,
       width: document.documentElement.scrollWidth,
       windowWidth: window.innerWidth,
     }));
-    expect(sizes.height).toBeLessThanOrEqual(sizes.windowHeight);
     expect(sizes.width).toBeLessThanOrEqual(sizes.windowWidth);
+    // Sections other areas add come below that screen (H10), and the Money section fits a window of its own.
+    expect((await money.boundingBox())!.y).toBeGreaterThanOrEqual(sizes.windowHeight - 40);
+    expect((await money.boundingBox())!.height).toBeLessThanOrEqual(sizes.windowHeight);
+
+    // The whole section, invoices' row and bills' below it, shows once the page is scrolled to it.
+    await page.getByRole("region", { name: "Spending by category" }).scrollIntoViewIfNeeded();
+    for (const name of ["Owed to us", "Payments received", "Bills to pay", "Spending by category"]) {
+      await expect(page.getByRole("region", { name }), name).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+  test("the Money section owes what the invoices owe, with How late, and 12 months of payments marked so far", async ({
+    page,
+    request,
+  }) => {
+    const listed: { shows_as: string; owed_cents: number }[] = await (await request.get(`${API}/invoices`)).json();
+    const owing = listed.filter((row) => row.owed_cents > 0);
+    const total = owing.reduce((sum, row) => sum + row.owed_cents, 0);
+    const overdue = owing.filter((row) => row.shows_as === "overdue");
+    const dollars = (cents: number) =>
+      `$${Math.floor(cents / 100).toLocaleString("en-US")}.${String(cents % 100).padStart(2, "0")}`;
+
+    await page.goto("/");
+    const owed = page.getByRole("region", { name: "Owed to us" });
+    await owed.scrollIntoViewIfNeeded();
+    await expect(owed).toContainText(`Owed to us${dollars(total)}${owing.length} invoices`);
+    const overdueLink = owed.getByRole("link", { name: /Overdue/ });
+    await expect(overdueLink).toContainText(dollars(overdue.reduce((sum, row) => sum + row.owed_cents, 0)));
+    await expect(overdueLink).toContainText(`${overdue.length} invoice`);
+    await expect(owed.getByRole("list", { name: "How late" }).getByRole("listitem")).toHaveText([
+      /^Not yet due/,
+      /^1 to 30 days/,
+      /^31 to 60 days/,
+      /^61 to 90 days/,
+      /^Over 90 days/,
+    ]);
+
+    const received = page.getByRole("region", { name: "Payments received" });
+    await expect(received.locator(".recharts-bar-rectangle")).toHaveCount(12);
+    await expect(received.getByText("so far")).toBeVisible();
+    const bars = (await received.locator(".recharts-surface").boundingBox())!;
+    await page.mouse.move(bars.x + bars.width * 0.5, bars.y + bars.height * 0.8);
+    await expect(received.locator(".recharts-tooltip-wrapper")).toContainText(/\d+ payments?, /);
   });
 
   test("follow-ups and recent activity each scroll by themselves", async ({ page }) => {

@@ -1,24 +1,18 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import net from "node:net";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  COPILOT_SETTINGS,
   LOCKFILE_MARGIN_MS,
-  SUPABASE_SETTINGS,
+  SHARED_SETTINGS,
   afterFailedInstall,
   commandFor,
-  loadEnv,
-  missingSettings,
-  missingSettingsMessage,
+  copilotSettings,
+  devCopilotSettings,
+  isReady,
+  localEnv,
   needsInstall,
   nodeProblem,
-  stopIfTaken,
-  testSignInEnv,
   uvProblem,
-  withoutSupabase,
 } from "./setup.mjs";
 
 describe("nodeProblem", () => {
@@ -100,142 +94,101 @@ describe("commandFor", () => {
   });
 });
 
-describe("loadEnv", () => {
-  const folders = [];
+describe("isReady", () => {
+  const json = { "content-type": "application/json" };
 
-  function envFile(text) {
-    const folder = mkdtempSync(path.join(tmpdir(), "accountable-env-"));
-    folders.push(folder);
-    const file = path.join(folder, ".env");
-    writeFileSync(file, text);
-    return file;
-  }
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  it("counts any successful reply as up", () => {
+    expect(isReady(new Response("<!doctype html>", { status: 200 }))).toBe(true);
+    expect(isReady(new Response("{}", { status: 200, headers: json }))).toBe(true);
   });
 
-  it("reads the settings into the environment", () => {
-    vi.stubEnv("ACCOUNTABLE_TEST_SIGN_IN", "");
-    vi.stubEnv("SUPABASE_URL", undefined);
-    expect(loadEnv(envFile("SUPABASE_URL=https://example.supabase.co\n"))).toBe(true);
-    expect(process.env.SUPABASE_URL).toBe("https://example.supabase.co");
+  it("counts the API's JSON refusal as up, since every route needs a token", () => {
+    const refusal = new Response('{"detail": "Sign in to use Accountable."}', { status: 401, headers: json });
+    expect(isReady(refusal)).toBe(true);
   });
 
-  it("lets a setting already in the environment win", () => {
-    vi.stubEnv("ACCOUNTABLE_TEST_SIGN_IN", "");
-    vi.stubEnv("SUPABASE_URL", "https://already.example");
-    loadEnv(envFile("SUPABASE_URL=https://example.supabase.co\n"));
-    expect(process.env.SUPABASE_URL).toBe("https://already.example");
-  });
-
-  it("does nothing without a file", () => {
-    vi.stubEnv("ACCOUNTABLE_TEST_SIGN_IN", "");
-    expect(loadEnv(path.join(tmpdir(), "no-such-folder", ".env"))).toBe(false);
-  });
-
-  it("never reads it while the test sign-in is on", () => {
-    vi.stubEnv("ACCOUNTABLE_TEST_SIGN_IN", "1");
-    vi.stubEnv("SUPABASE_URL", undefined);
-    expect(loadEnv(envFile("SUPABASE_URL=https://example.supabase.co\n"))).toBe(false);
-    expect(process.env.SUPABASE_URL).toBeUndefined();
-  });
-});
-
-describe("withoutSupabase", () => {
-  it("takes out the three settings and leaves the rest", () => {
-    const env = {
-      PATH: "/bin",
-      DATABASE_URL: "postgresql://x",
-      SUPABASE_URL: "https://x",
-      SUPABASE_PUBLISHABLE_KEY: "k",
-    };
-    expect(withoutSupabase(env)).toEqual({ PATH: "/bin" });
-    expect(env.DATABASE_URL).toBe("postgresql://x");
-  });
-});
-
-describe("missingSettings", () => {
-  it("names each missing or blank setting", () => {
-    expect(missingSettings({ DATABASE_URL: "postgresql://x", SUPABASE_URL: "  " })).toEqual([
-      "SUPABASE_URL",
-      "SUPABASE_PUBLISHABLE_KEY",
-    ]);
-  });
-
-  it("is empty when all three are there", () => {
-    expect(missingSettings(Object.fromEntries(SUPABASE_SETTINGS.map((name) => [name, "set"])))).toEqual([]);
-  });
-
-  it("says what's missing, where to find it and how to try Accountable without it", () => {
-    const message = missingSettingsMessage(["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"]);
-    expect(message).toContain(".env is missing SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY.");
-    expect(message).toContain("docs/STATUS.md");
-    expect(message).toContain("npm run dev:local");
-  });
-});
-
-describe("testSignInEnv", () => {
-  it("points at the stand-in on the backend's own port, never at Supabase", () => {
-    const env = testSignInEnv(
-      {
-        PATH: "/bin",
-        DATABASE_URL: "postgresql://x",
-        SUPABASE_URL: "https://real.example",
-        SUPABASE_PUBLISHABLE_KEY: "k",
-      },
-      8123,
+  it("doesn't count a refusal that isn't the API's, or any other failure", () => {
+    expect(isReady(new Response("Unauthorized", { status: 401, headers: { "content-type": "text/plain" } }))).toBe(
+      false,
     );
-    expect(env).toEqual({
-      PATH: "/bin",
-      ACCOUNTABLE_TEST_SIGN_IN: "1",
-      SUPABASE_URL: "http://127.0.0.1:8123/test-auth",
-      SUPABASE_PUBLISHABLE_KEY: "test-sign-in",
-    });
+    expect(isReady(new Response('{"detail": "Not Found"}', { status: 404, headers: json }))).toBe(false);
+    expect(isReady(new Response("Bad Gateway", { status: 502 }))).toBe(false);
   });
 });
 
-/** Holds a free port on one address, as another app would. */
-async function holdPort(host) {
-  const server = net.createServer();
-  await new Promise((resolve) => server.listen(0, host, resolve));
-  return { port: server.address().port, release: () => new Promise((resolve) => server.close(resolve)) };
-}
+describe("localEnv", () => {
+  afterEach(() => vi.unstubAllEnvs());
 
-describe("stopIfTaken", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
+  const shared = {
+    DATABASE_URL: "postgresql://nobody@db.example/postgres",
+    SUPABASE_URL: "https://project.supabase.example",
+    SUPABASE_PUBLISHABLE_KEY: "publishable",
+    VITE_SUPABASE_URL: "https://project.supabase.example",
+    VITE_SUPABASE_PUBLISHABLE_KEY: "publishable",
+  };
+
+  it("leaves out the shared app's settings and their built-in forms, keeping everything else", () => {
+    const env = localEnv({ ...shared, PATH: "/usr/bin", ACCOUNTABLE_DB: "/tmp/test.db" });
+    expect(env).toEqual({ PATH: "/usr/bin", ACCOUNTABLE_DB: "/tmp/test.db" });
   });
 
-  function watchStop() {
-    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined);
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    return { exit, error };
-  }
-
-  it("carries on when the port is free", async () => {
-    const held = await holdPort("127.0.0.1");
-    await held.release();
-    const { exit } = watchStop();
-    await stopIfTaken(held.port);
-    expect(exit).not.toHaveBeenCalled();
+  it("leaves them out when the shell has them", () => {
+    for (const [name, value] of Object.entries(shared)) vi.stubEnv(name, value);
+    const env = localEnv();
+    for (const name of [...SHARED_SETTINGS, ...Object.keys(shared)]) expect(env).not.toHaveProperty(name);
+    expect(env.PATH).toBe(process.env.PATH);
   });
 
-  it("stops with a plain message when another app holds the port", async () => {
-    const held = await holdPort("127.0.0.1");
-    const { exit, error } = watchStop();
-    await stopIfTaken(held.port);
-    await held.release();
-    expect(error).toHaveBeenCalledWith(`Port ${held.port} is in use. Is Accountable already running?`);
-    expect(exit).toHaveBeenCalledWith(1);
+  it("leaves them out in any case, as Windows reads them, and stops uv loading a settings file", () => {
+    expect(localEnv({ database_url: "postgresql://x", Supabase_Url: "https://x", UV_ENV_FILE: "x" })).toEqual({});
   });
 
-  it("stops when the port is taken only on the other local address", async () => {
-    const held = await holdPort("::1");
-    const { exit } = watchStop();
-    await stopIfTaken(held.port);
-    await held.release();
-    expect(exit).toHaveBeenCalledWith(1);
+  it("doesn't change the environment it's given", () => {
+    const given = { ...shared };
+    localEnv(given);
+    expect(given).toEqual(shared);
+  });
+
+  it("leaves out the Copilot's settings, which only the commands that should have them add back", () => {
+    const copilot = { OPENROUTER_API_KEY: "sk-or-x", OPENROUTER_MODEL: "some/model", OPENROUTER_BASE_URL: "http://x" };
+    expect(localEnv({ ...copilot, PATH: "/usr/bin" })).toEqual({ PATH: "/usr/bin" });
+  });
+});
+
+describe("copilotSettings", () => {
+  const KEY = "sk-or-from-file";
+
+  it("reads the key and the model from .env", () => {
+    const text = `OPENROUTER_API_KEY=${KEY}\nOPENROUTER_MODEL=some/model:free\nDATABASE_URL=postgresql://x\n`;
+    expect(copilotSettings({}, text)).toEqual({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: "some/model:free" });
+  });
+
+  it("takes the shell's over .env's, and leaves out blank ones", () => {
+    const text = `OPENROUTER_API_KEY=${KEY}\nOPENROUTER_MODEL=\n`;
+    expect(copilotSettings({ OPENROUTER_API_KEY: "sk-or-shell" }, text)).toEqual({ OPENROUTER_API_KEY: "sk-or-shell" });
+    expect(copilotSettings({ OPENROUTER_API_KEY: "  " }, "")).toEqual({});
+  });
+
+  it("reads only the Copilot's two settings", () => {
+    expect(copilotSettings({ PATH: "/bin" }, "SUPABASE_URL=x\nOPENROUTER_BASE_URL=y\n")).toEqual({});
+    expect(COPILOT_SETTINGS).toEqual(["OPENROUTER_API_KEY", "OPENROUTER_MODEL"]);
+  });
+});
+
+describe("devCopilotSettings", () => {
+  const fromFile = () => "OPENROUTER_API_KEY=sk-or-real\n";
+
+  it("reads .env when no test has pointed the backend at a stand-in", () => {
+    expect(devCopilotSettings({}, fromFile)).toEqual({ OPENROUTER_API_KEY: "sk-or-real" });
+  });
+
+  it("never reads .env once a test has, and passes on only the shell's settings", () => {
+    const readEnvFile = vi.fn(fromFile);
+    const shell = { OPENROUTER_BASE_URL: "http://127.0.0.1:9/api/v1", OPENROUTER_API_KEY: "", PATH: "/bin" };
+    expect(devCopilotSettings(shell, readEnvFile)).toEqual({
+      OPENROUTER_BASE_URL: "http://127.0.0.1:9/api/v1",
+      OPENROUTER_API_KEY: "",
+    });
+    expect(readEnvFile).not.toHaveBeenCalled();
   });
 });

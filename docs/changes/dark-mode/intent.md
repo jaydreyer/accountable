@@ -10,13 +10,20 @@ A dark mode with a toggle on every page, across every section.
 
 ## Constraints
 
-- Light mode stays the default, and the app remembers the choice in the browser's own storage, not the database. No backend change, and `npm run seed` and `npm run empty` leave it alone. Another browser starts in light mode.
-- Light mode looks exactly as it does today, apart from the toggle.
+- Light mode stays the default, and the app remembers the choice.
+- Light mode looks exactly as it does today, apart from the toggle and messages, which move onto the brand colors.
 - Colors stay in one place, as tokens, with no scattered overrides.
-- The brand has no dark palette and there's no dark mockup, so plan.md proposes the dark colors, with their contrast ratios, and the project owner approves them before they're built. The dark page and panels come from Midnight, the stage colors stay as fills, and new dark shades appear only where Midnight would disappear, such as the Won stage, the revenue line and the bars.
-- Text in dark mode meets the same contrast rules as spec.md, including the same agreed exceptions (decision 2): the pipeline band, the funnel, the pipeline's column headers and the delete buttons keep the exact brand fills. Everything else reaches 4.5:1.
+- Text in dark mode meets the same contrast rules as spec.md.
 - Charts, dialogs and messages follow the mode too.
 - No new dependencies unless the plan makes the case for one.
+
+## Decisions
+
+- **Surfaces:** dark mode keeps the brand skill's page `#04232E` and Sea Mist `#CDD8DB` ink, but not its black panels. Clarity and good contrast come ahead of strict adherence to the brand colors, so panels and cards are a step lighter than the page, and dialogs, picker lists, chart tooltips and messages a step lighter again.
+- **Messages:** in both modes, messages use the brand's tokens in place of Sonner's own near-black text and grey outline. This is the one change to light mode besides the toggle.
+- **Won and Midnight marks:** in dark mode, the Won stage, the revenue line and the deals-won bars turn Sea Mist. Won becomes a Sea Mist block with Midnight text. This is the one exception to "a stage keeps its color everywhere", and the spec says so.
+- **Toggle:** a small round icon button in the top bar, at the far right just before today's date. It shows a moon in light mode and a sun in dark mode, with a label for screen readers.
+- **Remembering the choice:** saved in the browser's own storage, not the database. No backend change, and the page opens in the right mode with no flash of light first. Another browser starts in light mode, and `npm run seed` and `npm run empty` leave the choice alone.
 
 ## Not in this change
 

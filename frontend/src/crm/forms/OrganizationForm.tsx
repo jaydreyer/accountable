@@ -1,13 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { toast } from "sonner";
 import { z } from "zod";
 
 import { Field } from "../../components/Field";
 import { FormDialog } from "../../components/FormDialog";
+import { useNotify } from "../../lib/notify";
+import { showSaveError } from "../../lib/saveErrors";
 import { WEBSITE_MESSAGE, isWebsite } from "../../lib/validate";
 import { useSaveOrganization, type Organization, type OrganizationDetail } from "../queries";
-import { showSaveError } from "./server-errors";
 
 const schema = z.object({
   name: z.string().trim().min(1, "Enter a name"),
@@ -28,7 +28,7 @@ type Props = {
   onSaved?: (saved: OrganizationDetail) => void;
 };
 
-function defaultValues(record: Organization | undefined, defaultName: string | undefined): Values {
+function initialValues(record?: Organization, defaultName?: string): Values {
   return {
     name: record?.name ?? defaultName ?? "",
     website: record?.website ?? "",
@@ -37,37 +37,30 @@ function defaultValues(record: Organization | undefined, defaultName: string | u
   };
 }
 
-/** What the backend expects, with blanks sent as null. */
-function toSaved(values: Values) {
-  return {
-    name: values.name,
-    website: values.website || null,
-    industry: values.industry || null,
-    notes: values.notes || null,
-  };
-}
-
 export function OrganizationForm({ record, defaultName, onClose, onSaved }: Props) {
   const save = useSaveOrganization(record?.id);
+  const notify = useNotify();
   const {
     register,
     handleSubmit,
     setError,
     getValues,
     formState: { errors },
-  } = useForm<Values>({
-    resolver: zodResolver(schema),
-    defaultValues: defaultValues(record, defaultName),
-  });
+  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: initialValues(record, defaultName) });
 
   async function submit(values: Values) {
     try {
-      const saved = await save.mutateAsync(toSaved(values));
-      toast.success("Organization saved.");
+      const saved = await save.mutateAsync({
+        name: values.name,
+        website: values.website || null,
+        industry: values.industry || null,
+        notes: values.notes || null,
+      });
+      notify.success("Organization saved.");
       onSaved?.(saved);
       onClose();
     } catch (error) {
-      showSaveError(error, { setError, getValues });
+      showSaveError(error, { setError, getValues, notify });
     }
   }
 

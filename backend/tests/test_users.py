@@ -1,143 +1,120 @@
-"""Names and initials (U9), the users table being written only when it needs to be, and GET /api/me."""
-
-from contextlib import contextmanager
-
 import pytest
-from sqlalchemy import event, select
+from accountable import db, users
+from sqlalchemy import select
 
-from accountable import auth, db, users
-from conftest import JORDAN, signed_in_as
+ROBIN = "robin@accountable.example"
 
 
 @pytest.mark.parametrize(
-    "display_name, email, name, letters",
+    ("name", "email", "expected"),
     [
-        ("Alex Rivera", "alex@accountable.test", "Alex Rivera", "AR"),
-        ("  Alex   Rivera  ", "alex@accountable.test", "Alex   Rivera", "AR"),
-        ("Mary Ann de la Cruz", "mary@example.com", "Mary Ann de la Cruz", "MC"),
-        ("Cher", "cher@example.com", "Cher", "C"),
-        ("zoë ortiz", "zoe@example.com", "zoë ortiz", "ZO"),
-        (None, "jay.dreyer@example.com", "jay.dreyer@example.com", "JD"),
-        (None, "sam@example.com", "sam@example.com", "S"),
-        (None, "jordan@accountable.test", "jordan@accountable.test", "J"),
-        (None, "mary-jane@example.com", "mary-jane@example.com", "MJ"),
-        (None, "lee_kim@example.com", "lee_kim@example.com", "LK"),
-        (None, "a.b-c@example.com", "a.b-c@example.com", "AB"),
-        (None, "trailing.@example.com", "trailing.@example.com", "T"),
-        ("", "sam@example.com", "sam@example.com", "S"),
-        ("   ", "sam@example.com", "sam@example.com", "S"),
+        ("Alex Rivera", "alex@accountable.example", "AR"),
+        ("Cher", "cher@accountable.example", "C"),
+        ("Mary Anne Whitfield", "mary@accountable.example", "MW"),
+        ("dana whitfield", "dana@accountable.example", "DW"),
+        ("  Theo   Brandt  ", "theo@accountable.example", "TB"),
+        ("Ελένη Παπαδοπούλου", "eleni@accountable.example", "ΕΠ"),
+        ("Émile Zola", "emile@accountable.example", "ÉZ"),
+        (None, ROBIN, "R"),
+        ("", ROBIN, "R"),
+        ("   ", ROBIN, "R"),
     ],
 )
-def test_names_and_initials(display_name, email, name, letters):
-    assert users.name_of(display_name, email) == name
-    assert users.initials(display_name, email) == letters
+def test_initials(name, email, expected):
+    assert users.initials(name, email) == expected
 
 
-def test_nobody_has_no_name():
-    assert users.name_or_none(None, None) is None
+def test_the_name_is_the_display_name():
+    assert users.name_of("Alex Rivera", "alex@accountable.example") == "Alex Rivera"
 
 
-def rows() -> list[tuple]:
+@pytest.mark.parametrize("name", [None, "", "  "])
+def test_with_no_display_name_the_name_is_the_email(name):
+    assert users.name_of(name, ROBIN) == ROBIN
+
+
+def test_a_profile_has_the_name_email_and_initials():
+    assert users.profile("u-1", None, ROBIN).model_dump() == {
+        "id": "u-1",
+        "name": ROBIN,
+        "email": ROBIN,
+        "initials": "R",
+    }
+
+
+def test_a_person_in_a_reply_falls_back_to_the_email():
+    assert users.person("u-1", "Alex Rivera", "alex@accountable.example") == users.Person(id="u-1", name="Alex Rivera")
+    assert users.person("u-2", None, ROBIN) == users.Person(id="u-2", name=ROBIN)
+
+
+def test_nobody_recorded_is_no_person():
+    assert users.person(None, None, None) is None
+
+
+def everyone() -> list[tuple]:
     with db.reading() as conn:
-        return [
-            tuple(row)
-            for row in conn.execute(select(users.users.c.id, users.users.c.email, users.users.c.display_name))
-        ]
+        return [tuple(row) for row in conn.execute(select(users.users.c.id, users.users.c.name, users.users.c.email))]
 
 
-def count_writes(engine) -> list[str]:
-    writes: list[str] = []
-
-    @event.listens_for(engine, "before_cursor_execute")
-    def note(_conn, _cursor, statement, *_args):
-        if statement.lstrip().upper().startswith(("INSERT", "UPDATE")):
-            writes.append(statement)
-
-    return writes
+def remember(id: str, name: str | None, email: str) -> bool:
+    with db.writing() as conn:
+        return users.remember(conn, id, name, email)
 
 
-ALEX = auth.Person(id="alex-id", email="alex@accountable.test", display_name="Alex Rivera")
+def test_remember_adds_a_new_person(database):
+    assert remember("u-1", "Alex Rivera", "alex@accountable.example") is True
+    assert everyone() == [("u-1", "Alex Rivera", "alex@accountable.example")]
 
 
-def remember(person: auth.Person) -> None:
-    users.signed_in(person)
-
-
-def test_remember_writes_a_new_person(database):
-    remember(ALEX)
-    assert rows() == [("alex-id", "alex@accountable.test", "Alex Rivera")]
+def test_remember_keeps_no_display_name_as_blank(database):
+    remember("u-1", "  ", ROBIN)
+    assert everyone() == [("u-1", None, ROBIN)]
 
 
 def test_remember_writes_nothing_when_nothing_changed(database):
-    remember(ALEX)
-    writes = count_writes(db.engine())
-    remember(ALEX)
-    remember(ALEX)
-    assert writes == []
+    remember("u-1", "Alex Rivera", "alex@accountable.example")
+    with db.reading() as conn:
+        before = conn.execute(select(users.users)).one()
 
+    assert remember("u-1", "Alex Rivera", "alex@accountable.example") is False
 
-def test_remember_writes_nothing_for_a_row_already_up_to_date(database):
-    remember(ALEX)
-    users.forget_everyone()  # As after a restart.
-    writes = count_writes(db.engine())
-    remember(ALEX)
-    assert writes == []
-    assert rows() == [("alex-id", "alex@accountable.test", "Alex Rivera")]
+    with db.reading() as conn:
+        assert conn.execute(select(users.users)).one() == before
 
 
 @pytest.mark.parametrize(
-    "changed",
+    ("name", "email"),
     [
-        auth.Person(id="alex-id", email="alex@accountable.test", display_name="Alex R. Rivera"),
-        auth.Person(id="alex-id", email="alex.rivera@accountable.test", display_name="Alex Rivera"),
-        auth.Person(id="alex-id", email="alex@accountable.test", display_name=None),
+        ("Alex Rivera-Stone", "alex@accountable.example"),
+        ("Alex Rivera", "alex.rivera@accountable.example"),
+        (None, "a"),
     ],
 )
-def test_remember_updates_a_changed_name_or_email(database, changed):
-    remember(ALEX)
-    remember(changed)
-    assert rows() == [(changed.id, changed.email, changed.display_name)]
+def test_remember_updates_a_changed_name_or_email(database, name, email):
+    remember("u-1", "Alex Rivera", "alex@accountable.example")
+    assert remember("u-1", name, email) is True
+    assert everyone() == [("u-1", name, email)]
 
 
-def test_a_write_that_fails_to_commit_is_tried_again(database, monkeypatch):
-    real = db.writing
-    failed = []
+def test_remember_never_removes_anyone(database):
+    remember("u-1", "Alex Rivera", "alex@accountable.example")
+    remember("u-2", "Dana Whitfield", "dana@accountable.example")
+    remember("u-1", "Alex Rivera", "alex@accountable.example")
 
-    @contextmanager
-    def fails_the_first_time():
-        with real() as conn:
-            yield conn
-            if not failed:
-                failed.append(1)
-                raise RuntimeError("the commit failed")
-
-    monkeypatch.setattr(db, "writing", fails_the_first_time)
-    with pytest.raises(RuntimeError):
-        remember(ALEX)
-    assert rows() == []
-
-    remember(ALEX)
-    assert rows() == [("alex-id", "alex@accountable.test", "Alex Rivera")]
+    assert sorted(everyone()) == [
+        ("u-1", "Alex Rivera", "alex@accountable.example"),
+        ("u-2", "Dana Whitfield", "dana@accountable.example"),
+    ]
 
 
-def test_a_request_records_the_person(api):
-    api.get("/api/meta", headers=signed_in_as(JORDAN))
-    assert rows() == [("jordan-id", "jordan@accountable.test", None)]
+def test_me_gives_the_signed_in_person(api):
+    alex = users.TEAMMATES[0]
+    reply = api.get("/api/me")
+    assert reply.status_code == 200
+    assert reply.json() == {"id": alex.id, "name": "Alex Rivera", "email": alex.email, "initials": "AR"}
 
 
-def test_me_gives_the_name_email_and_initials(api):
-    assert api.get("/api/me").json() == {
-        "id": "alex-id",
-        "name": "Alex Rivera",
-        "email": "alex@accountable.test",
-        "initials": "AR",
-    }
-
-
-def test_me_falls_back_to_the_email(api):
-    assert api.get("/api/me", headers=signed_in_as(JORDAN)).json() == {
-        "id": "jordan-id",
-        "name": "jordan@accountable.test",
-        "email": "jordan@accountable.test",
-        "initials": "J",
-    }
+def test_me_gives_the_email_as_the_name_of_someone_with_no_display_name(sign_in_as):
+    robin = next(teammate for teammate in users.TEAMMATES if teammate.name is None)
+    reply = sign_in_as(robin.id).get("/api/me")
+    assert reply.json() == {"id": robin.id, "name": robin.email, "email": robin.email, "initials": "R"}

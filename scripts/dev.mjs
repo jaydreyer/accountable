@@ -1,54 +1,14 @@
-// npm run dev: setup, the settings, port check, both servers, then the address.
-// npm run dev:local passes --local: data/accountable.db and the test sign-in, whatever .env holds.
+// npm run dev: setup, port check, both servers, then the address.
 
 import path from "node:path";
 
-import {
-  ROOT,
-  loadEnv,
-  missingSettings,
-  missingSettingsMessage,
-  setup,
-  start,
-  stopIfTaken,
-  testSignInEnv,
-} from "./setup.mjs";
+import { ROOT, devCopilotSettings, localEnv, setup, start, stopIfTaken, waitUntilReady } from "./setup.mjs";
 
 const webPort = Number(process.env.ACCOUNTABLE_WEB_PORT ?? 5173);
 const apiPort = Number(process.env.ACCOUNTABLE_API_PORT ?? 8765);
 const READY_TIMEOUT_MS = 60_000;
-const local = process.argv.includes("--local");
-
-// Any reply counts, because the API refuses a request with no token.
-async function answers(url) {
-  try {
-    const reply = await fetch(url, { signal: AbortSignal.timeout(1000) });
-    return reply.status < 500;
-  } catch {
-    return false;
-  }
-}
-
-async function waitUntilReady(isRunning) {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-  while (Date.now() < deadline && isRunning()) {
-    const ready =
-      (await answers(`http://127.0.0.1:${apiPort}/api/meta`)) && (await answers(`http://127.0.0.1:${webPort}/`));
-    if (ready) return true;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  return false;
-}
 
 setup();
-if (!local) {
-  loadEnv();
-  const missing = missingSettings(process.env);
-  if (missing.length > 0) {
-    console.error(missingSettingsMessage(missing));
-    process.exit(1);
-  }
-}
 await stopIfTaken(webPort);
 await stopIfTaken(apiPort);
 
@@ -57,18 +17,25 @@ const concurrently = path.join(ROOT, "node_modules", "concurrently", "dist", "bi
 const vite = JSON.stringify(path.join(ROOT, "node_modules", "vite", "bin", "vite.js"));
 const frontend = JSON.stringify(path.join(ROOT, "frontend"));
 
+// concurrently runs each server through a shell. On Linux that shell stays in between,
+// and a stop ends it at once, so this script would exit while a server still held its port.
+// exec makes the shell become the server. Windows's cmd.exe has no exec.
+const exec = process.platform === "win32" ? "" : "exec ";
+
 const servers = start(
   process.execPath,
   [
     concurrently,
     "--raw",
     "--kill-others",
-    `uv run --no-sync uvicorn accountable.main:app --host 127.0.0.1 --port ${apiPort} --log-level warning`,
-    `${node} ${vite} ${frontend} --logLevel warn`,
+    `${exec}uv run --no-sync uvicorn accountable.main:app --host 127.0.0.1 --port ${apiPort} --log-level warning`,
+    `${exec}${node} ${vite} ${frontend} --logLevel warn`,
   ],
   {
     env: {
-      ...(local ? testSignInEnv(process.env, apiPort) : process.env),
+      ...localEnv(),
+      // The Copilot is the one part of the local copy that reaches the internet (C2, J16).
+      ...devCopilotSettings(),
       ACCOUNTABLE_WEB_PORT: String(webPort),
       ACCOUNTABLE_API_PORT: String(apiPort),
     },
@@ -87,11 +54,9 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => servers.kill(signal));
 }
 
-if (await waitUntilReady(() => running)) {
+const addresses = [`http://127.0.0.1:${apiPort}/api/meta`, `http://127.0.0.1:${webPort}/`];
+if (await waitUntilReady(addresses, () => running, READY_TIMEOUT_MS)) {
   console.log(`\nAccountable is running at http://localhost:${webPort}`);
-  if (local) {
-    console.log("This is the local copy, in data/accountable.db. Sign in as a made-up person from e2e/people.json.");
-  }
   console.log("Keep this window open while you use it. Press Ctrl+C to stop.\n");
 } else if (running) {
   console.error("Accountable didn't start in time.");

@@ -3,6 +3,15 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { LoadFailed } from "../../components/LoadFailed";
 import { MissingRecord } from "../../components/MissingRecord";
+import {
+  AddedAndChanged,
+  Detail,
+  LinkedList,
+  NONE,
+  RecordColumns,
+  RecordHeader,
+  SidePanel,
+} from "../../components/RecordLayout";
 import { ApiError } from "../../lib/api";
 import { money } from "../../lib/money";
 import { recordId } from "../../lib/validate";
@@ -12,7 +21,6 @@ import { DeleteContact } from "../forms/DeleteDialogs";
 import { useContact } from "../queries";
 import { StageChip, StatusChip } from "../StageChip";
 import { Timeline } from "../Timeline";
-import { AddedBy, Detail, LinkedList, NONE, RecordColumns, RecordHeader, SidePanel } from "../RecordLayout";
 
 export function Contact() {
   const id = recordId(useParams().id);
@@ -69,7 +77,7 @@ function ContactRecord({ id }: { id: number }) {
                   {record.phone ? <span className="num text-[13px]">{record.phone}</span> : NONE}
                 </Detail>
               </dl>
-              <AddedBy record={record} />
+              <AddedAndChanged record={record} />
             </SidePanel>
             <SidePanel
               title="Deals"

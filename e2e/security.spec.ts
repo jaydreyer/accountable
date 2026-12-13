@@ -4,12 +4,11 @@ import { networkInterfaces } from "node:os";
 import path from "node:path";
 
 import { expect, test } from "./fixtures";
-import { ROOT, addLinkedDeal, stack } from "./helpers";
+import { ROOT, SESSION_KEY, addActivity, addLinkedDeal, chooseTeammate, stack } from "./helpers";
 
-// Signing in keeps the team's records private, and these keep other websites from
-// reaching them through someone's browser. They go through the Vite address on purpose:
-// it's the one the browser uses, and the backend's own checks can't see what Vite adds
-// in front of it.
+// Signing in, and these checks around it, are what keep customer data on this computer.
+// They go through the Vite address on purpose: it's the one the browser uses, and the
+// backend's own checks can't see what Vite adds in front of it.
 
 type Reply = { status: number; headers: http.IncomingHttpHeaders; body: Buffer };
 
@@ -19,46 +18,115 @@ function send(port: number, target: string, headers: http.OutgoingHttpHeaders = 
     const request = http.request({ host: "127.0.0.1", port, path: target, method, headers }, (reply) => {
       const chunks: Buffer[] = [];
       reply.on("data", (chunk) => chunks.push(chunk));
-      reply.on("end", () => resolve({ status: reply.statusCode!, headers: reply.headers, body: Buffer.concat(chunks) }));
+      reply.on("end", () =>
+        resolve({ status: reply.statusCode!, headers: reply.headers, body: Buffer.concat(chunks) }),
+      );
     });
     request.on("error", reject);
     request.end(body);
   });
 }
 
-const EVERY_KIND_OF_ROUTE = [
-  ["GET", "/api/me"],
-  ["GET", "/api/meta"],
-  ["GET", "/api/dashboard"],
-  ["GET", "/api/organizations"],
-  ["GET", "/api/organizations/1"],
-  ["GET", "/api/organizations/1/delete-impact"],
-  ["GET", "/api/contacts/1/timeline"],
-  ["POST", "/api/organizations"],
-  ["PATCH", "/api/contacts/1"],
-  ["DELETE", "/api/deals/1"],
-  ["POST", "/api/deals/1/move"],
-  ["POST", "/api/activities"],
-  ["PATCH", "/api/activities/1"],
-] as const;
+const REFUSED = { detail: "Sign in to use Accountable." };
 
-test("signed out, every API route refuses through the address the browser uses", async () => {
-  for (const [method, route] of EVERY_KIND_OF_ROUTE) {
-    for (const headers of [{}, { authorization: "Bearer not-a-token" }, { authorization: "Bearer " }]) {
-      // A body only where the route reads one, as the app sends them.
-      const body = method === "POST" || method === "PATCH" ? '{"stage": "won"}' : undefined;
-      const sent = body ? { ...headers, "content-type": "application/json", "content-length": body.length } : headers;
-      const reply = await send(stack.webPort, route, sent, method, body);
-      expect(reply.status, `${method} ${route}`).toBe(401);
-      expect(JSON.parse(reply.body.toString()), `${method} ${route}`).toEqual({
-        detail: "Sign in first.",
-      });
+/** The same token with the first letter of its signature changed. */
+function withSignatureChanged(token: string) {
+  const [header, payload, signature] = token.split(".");
+  return `${header}.${payload}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`;
+}
+
+/** Every route the API has, against records that exist, so a refused delete would show. */
+function everyRoute(ids: { organization: number; contact: number; deal: number; activity: number }) {
+  const records = [
+    ["organizations", ids.organization],
+    ["contacts", ids.contact],
+    ["deals", ids.deal],
+  ] as const;
+  return [
+    ["GET", "/api/meta"],
+    ["GET", "/api/me"],
+    ["GET", "/api/dashboard"],
+    ["GET", "/api/search?q=Guarded"],
+    ...records.flatMap(([kind, id]) => [
+      ["GET", `/api/${kind}`],
+      ["POST", `/api/${kind}`],
+      ["GET", `/api/${kind}/${id}`],
+      ["PATCH", `/api/${kind}/${id}`],
+      ["DELETE", `/api/${kind}/${id}`],
+      ["GET", `/api/${kind}/${id}/timeline`],
+      ["GET", `/api/${kind}/${id}/delete-impact`],
+    ]),
+    ["POST", `/api/deals/${ids.deal}/move`],
+    ["POST", "/api/activities"],
+    ["PATCH", `/api/activities/${ids.activity}`],
+    ["DELETE", `/api/activities/${ids.activity}`],
+  ] as const;
+}
+
+test("every API route refuses a request without a good token, through either server", async ({
+  request,
+  sessionToken,
+}) => {
+  const { organization, contact, deal } = await addLinkedDeal(request, "Guarded");
+  const activity = await addActivity(request, { deal_id: deal.id, description: "Guarded call" });
+  const ids = { organization: organization.id, contact: contact.id, deal: deal.id, activity: activity.id };
+  const badTokens: [string, http.OutgoingHttpHeaders][] = [
+    ["no token", {}],
+    ["a made-up token", { authorization: "Bearer not-a-token" }],
+    ["a token with its signature changed", { authorization: `Bearer ${withSignatureChanged(sessionToken)}` }],
+    ["a token with no Bearer", { authorization: sessionToken }],
+    ["a token in a cookie", { cookie: `${SESSION_KEY}=${sessionToken}` }],
+  ];
+
+  for (const port of [stack.webPort, stack.apiPort]) {
+    for (const [method, route] of everyRoute(ids)) {
+      for (const [bad, headers] of badTokens) {
+        const reply = await send(
+          port,
+          route,
+          { ...headers, "content-type": "application/json" },
+          method,
+          method === "GET" || method === "DELETE" ? undefined : JSON.stringify({ name: "Planted" }),
+        );
+        const where = `${port} ${method} ${route} with ${bad}`;
+        expect(reply.status, where).toBe(401);
+        expect(JSON.parse(reply.body.toString()), where).toEqual(REFUSED);
+      }
     }
   }
+
+  // Signed in, every read answers, so the refusals came from real routes, and the
+  // records the refused deletes named are all still there.
+  for (const [method, route] of everyRoute(ids)) {
+    if (method === "GET") expect((await request.get(route)).status(), route).toBe(200);
+  }
+  expect(JSON.stringify(await (await request.get(`/api/deals/${deal.id}/timeline`)).json())).toContain("Guarded call");
+  const names = (await (await request.get("/api/organizations")).json()).map((each: { name: string }) => each.name);
+  expect(names).not.toContain("Planted");
 });
 
-test("signed in, a request carrying a token is answered", async ({ request }) => {
-  expect((await request.get("/api/me")).status()).toBe(200);
+test.describe("signed in through the screen", () => {
+  test.use({ signedIn: false });
+
+  test("the token travels in a header, never a cookie", async ({ page, context }) => {
+    const sending: Promise<{ url: string; headers: Record<string, string> }>[] = [];
+    page.on("request", (request) => {
+      if (!new URL(request.url()).pathname.startsWith("/api/")) return;
+      sending.push(request.allHeaders().then((headers) => ({ url: request.url(), headers })));
+    });
+
+    await page.goto("/");
+    await chooseTeammate(page, "Alex Rivera");
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+
+    const signedInReads = (await Promise.all(sending)).filter(({ url }) => !url.includes("/api/local/"));
+    expect(signedInReads.length).toBeGreaterThan(0);
+    for (const { url, headers } of signedInReads) {
+      expect(headers.authorization, url).toMatch(/^Bearer \S+$/);
+      expect(headers.cookie, url).toBeUndefined();
+    }
+    expect(await context.cookies()).toEqual([]);
+  });
 });
 
 const OTHER_ORIGINS = [
@@ -99,12 +167,19 @@ for (const origin of OTHER_ORIGINS) {
   });
 }
 
-test("in a real browser, a page from another local address can't reach anything", async ({ page, request, baseURL, expectConsoleError }) => {
+test("in a real browser, a page from another local address can't reach anything", async ({
+  page,
+  request,
+  baseURL,
+  expectConsoleError,
+}) => {
   expectConsoleError(/CORS policy|Failed to load resource/);
   const { contact } = await addLinkedDeal(request, "Guarded");
   const before = (await (await request.get("/api/organizations")).json()).length;
 
-  await page.route("http://localhost:3999/", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Another app</h1>" }));
+  await page.route("http://localhost:3999/", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Another app</h1>" }),
+  );
   await page.goto("http://localhost:3999/");
 
   const outcomes = await page.evaluate(
@@ -128,8 +203,17 @@ test("in a real browser, a page from another local address can't reach anything"
         file: await attempt(`${base}/@fs${repoFile}`),
         // The kinds a page can send with no permission asked first. It can't read the
         // reply, so what matters is that nothing was saved.
-        blindText: await attempt(`${base}/api/organizations`, { method: "POST", mode: "no-cors", headers: { "content-type": "text/plain" }, body: planted }),
-        blindForm: await attempt(`${base}/api/organizations`, { method: "POST", mode: "no-cors", body: new URLSearchParams({ name: "Planted" }) }),
+        blindText: await attempt(`${base}/api/organizations`, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "content-type": "text/plain" },
+          body: planted,
+        }),
+        blindForm: await attempt(`${base}/api/organizations`, {
+          method: "POST",
+          mode: "no-cors",
+          body: new URLSearchParams({ name: "Planted" }),
+        }),
       };
     },
     { base: baseURL!, contactId: contact.id, repoFile: path.join(ROOT, "package.json") },
@@ -147,10 +231,10 @@ test("a wrong host is refused, whichever server it reaches", async () => {
   expect((await send(stack.apiPort, "/api/contacts", { host })).status).toBe(400);
 });
 
-test("the local addresses are what's accepted", async () => {
-  // Accepted, and then asked to sign in, rather than refused for the host.
+test("the local addresses are what's accepted", async ({ sessionToken }) => {
   for (const host of [`localhost:${stack.webPort}`, `127.0.0.1:${stack.webPort}`]) {
-    expect((await send(stack.webPort, "/api/meta", { host })).status).toBe(401);
+    const authorization = `Bearer ${sessionToken}`;
+    expect((await send(stack.webPort, "/api/meta", { host, authorization })).status).toBe(200);
   }
 });
 
@@ -162,12 +246,23 @@ const OUTSIDE_FRONTEND = [
   ["uv.lock", "requires-python"],
   ["backend/accountable/db.py", "SQLITE_DBCONFIG_ENABLE_FKEY"],
   ["AGENTS.md", "Pytest and Playwright refuse"],
-  ["docs/spec.md", "This spec describes Accountable as it stands today"],
+  ["docs/spec.md", "Spec: Accountable"],
   ["e2e/security.spec.ts", "A word from each file"],
 ] as const;
 
 // Ways around Vite's file rules that have worked in the past.
-const SUFFIXES = ["", "?raw", "?url", "?inline", "?import", "?import&raw", "?raw??", "?import&raw??", "?.svg?.wasm?init", "#"];
+const SUFFIXES = [
+  "",
+  "?raw",
+  "?url",
+  "?inline",
+  "?import",
+  "?import&raw",
+  "?raw??",
+  "?import&raw??",
+  "?.svg?.wasm?init",
+  "#",
+];
 
 test("files outside the frontend aren't served, however the address is written", async () => {
   for (const [file, word] of OUTSIDE_FRONTEND) {
@@ -192,7 +287,12 @@ test("files outside the frontend aren't served, however the address is written",
 });
 
 test("a database file is never served, here or in the real data folder", async () => {
-  const databases = [`/@fs${stack.database}`, `/@fs${path.join(ROOT, "data", "accountable.db")}`, "/data/accountable.db", "/../data/accountable.db"];
+  const databases = [
+    `/@fs${stack.database}`,
+    `/@fs${path.join(ROOT, "data", "accountable.db")}`,
+    "/data/accountable.db",
+    "/../data/accountable.db",
+  ];
   for (const target of databases) {
     for (const suffix of SUFFIXES) {
       const reply = await send(stack.webPort, `${target}${suffix}`);

@@ -1,90 +1,42 @@
-# Sign-in, people and the user menu
+# Spec: Sign-in and the team
 
-Signing in and out, who can use Accountable, the record of who added and last changed each record, and the menu under your initials. Part of the Accountable spec: read [docs/spec.md](../spec.md) first, because its terms and [Not in Accountable yet](../spec.md#not-in-accountable-yet) apply here too.
+Part of the [spec](../spec.md), which has the summary, the terms, the quality rules and the index of every area file.
 
-## Requirements
+## Signing in
 
-### Signing in
+- **U1.** Signed out, every address shows the sign-in screen, with no top bar. Once signed in, the page at that address opens, so a link someone sent still lands where it points.
+- **U2.** In the shared app, people sign in with their email and password, through Supabase Auth. The Sign in button works once, however quickly it's pressed. A wrong email or password says "That email and password don't match." and keeps the email. If Supabase can't be reached, the screen says "Can't reach the sign-in service. Check your internet connection." If Supabase is refusing tries for a while, the screen says "Too many tries. Wait a minute and try again."
+- **U3.** There's no sign-up page and no password reset. The project owner adds each person in Supabase's dashboard, with their email, a password and a display name, and sign-ups are turned off there. Supabase's Add user form has no display name field, so `docs/STATUS.md` says how to set one.
+- **U4.** Once signed in, a person stays signed in on that browser, through refreshes and restarts, until they sign out. Each browser signs in separately.
+- **U5.** Sign out is in the menu ([N7](shell.md#app-shell)). It returns to the sign-in screen at the Dashboard's address, and drops every record the app had read and every message still showing, buttons and all, so nothing from that session shows to whoever signs in next. A message from a save that finishes after sign-out isn't shown at all. Other tabs in the same browser show the sign-in screen straight away, and at the latest the next time they reach the backend. In the shared app they also show U6's message, because Supabase's client can't tell another tab's sign-out from a session that ended. Signing out also closes the Copilot panel and ends its conversation, cancelling any change still waiting to be confirmed, and an answer that arrives after sign-out is dropped ([J4](copilot.md#asking)).
+- **U6.** If a session ends any other way, such as the person being removed in Supabase, the backend refuses the next request and the app shows the sign-in screen with "Your session has ended. Sign in again." Anything typed into an open form is lost.
+- **U7.** The backend refuses every request that doesn't carry a valid token, and takes the person from the token, never from the request. [Security](security.md#security) has the details.
 
-- **U1.** Signed out, every address shows the sign-in screen in place of the page, with no top bar. After signing in, the page at that address opens, so a link someone shared still lands where it points.
-- **U2.** The sign-in screen asks for an email and a password, and signs in through Supabase Auth. There's no sign-up, magic link, password reset or sign-in with Google. People are added in Supabase's dashboard, and a line under the button says so.
-- **U3.** A wrong email or password says "Email or password is wrong." without saying which. If Supabase can't be reached, the screen says "Can't reach the sign-in service. Check your internet connection." What was typed stays, apart from the password.
-- **U4.** Signing in is remembered in this browser, across a refresh and a restart, until the person signs out. The session renews itself while the app is open, so nobody is signed out in the middle of their work. If renewing fails for a reason that may pass, such as no connection, the session is kept and the request fails with "Can't reach the sign-in service. Check your internet connection.", so it can be tried again.
-- **U5.** If the session ends anyway, for example because the person was removed in Supabase, the sign-in screen shows at the same address once the backend refuses a request. The backend checks tokens without asking Supabase, so the access token the browser already holds keeps working until it runs out, at most an hour later, and renewing it then fails. Anything typed into an open dialog is lost.
-- **U6.** Signing out ends the session, clears everything the app holds in memory about the team's records, and shows the sign-in screen. A reply that arrives after signing out, to a request the last person sent, is thrown away, and can neither show its records to the next person nor sign them out. The theme choice stays, because it belongs to the browser.
-- **U7.** Every API route refuses a request with no valid token with 401 and "Sign in first.", and the app then shows the sign-in screen. The backend takes the person from the token and never from anything else in the request.
+## People and names
 
-### People
+- **U8.** A person's name is the display name in their Supabase profile, or their email if they have none. Their initials are the first letters of the first and last words of the name, in capitals, such as AR for Alex Rivera, or one letter for a one-word name. Someone with no display name gets the first letter of their email, in capitals.
+- **U9.** The backend keeps each person's name and email in a `users` table, taken from their token and updated when it changes. So a name changed in Supabase shows everywhere once that person's token is next renewed, and the records of someone removed from Supabase still show their name.
+- **U10.** Each organization, contact, deal, activity, product, quote and bill records who added it and who last changed it, with the times it already keeps. A change is any save that alters the record: an edit, a stage change, a move on the board, ticking or unticking a follow-up, archiving or restoring a product, sending, accepting or declining a quote, marking a bill paid or unpaid, and a won deal making its main contact a customer, which counts as a change to the contact by whoever moved the deal. Accepting a quote counts as a change to its deal, and to the deal's other sent quotes that it declines, by whoever accepted it (Q29). A move within a column counts, but dropping a card back where it was doesn't, and nor does a save that alters nothing, such as pressing Save in an Edit dialog with nothing changed. Changes the app makes around a save leave the other records' last change alone: renumbering the other cards in a column, and blanking a link because its record was deleted. The company settings keep who last changed them by the same rule ([B9](settings.md#saving)).
+- **U11.** Stage changes record who made them.
+- **U12.** Records from before sign-in existed, which only a local copy can have, have no one recorded. They show their dates with no name until `npm run seed` replaces them.
 
-- **U8.** Everyone who can sign in can do everything: there are no roles or permissions.
-- **U9.** A person's name is the display name in their Supabase user metadata if it's set, otherwise their email. Their initials come from the same: the first letters of the first and last words of the name, or, with no name, the first letter of the email and the letter after its first dot, dash or underscore before the @, if there is one. `jay.dreyer@example.com` gives JD, and `sam@example.com` gives S.
-- **U10.** A person who is removed in Supabase can no longer sign in, and is signed out within the hour (U5), but the records they added keep showing their name.
+Where the names show is in [R6](records.md#record-pages), [A7](activities.md#activities-and-timelines), [S2](deals.md#stage-changes), [G11](products.md#product-page), [Q28](quotes.md#the-quote-page), [E18](bills.md#bill-page) and [B9](settings.md#saving).
 
-### Who added it
+## The local copy
 
-- **U11.** Each organization, contact, deal and activity records who added it and who last changed it, taken from the signed-in person. A change made as a side effect counts too: winning a deal records the person who moved it as the last to change the main contact, and deleting an organization or contact records the person who deleted it as the last to change each contact and deal it was taken off.
-- **U12.** Every record page shows who added the record and when, and who last changed it and when, if that's different from when it was added. Every activity on a timeline shows who added it.
-- **U13.** Records nobody added, such as the sample data, show "Sample data" in place of a name.
+- **U13.** The local copy has four made-up teammates and no passwords. Its sign-in screen lists them, and clicking one signs in as that person. They are Alex Rivera, Dana Whitfield, Theo Brandt, and `robin@accountable.example`, who has no display name, so the email fallback in U8 always has a case to show. Their emails use `.example` (M5), and their names are unlike any sample contact's.
+- **U14.** The sample data puts each record down to one of the made-up teammates as who added it, and some to another as who last changed it, so record pages and timelines show a mix from the start. The shared app's sample data does the same, though the made-up teammates can't sign in there.
+- **U15.** Signing in to the local copy survives a restart of the app, so the restart in C3 doesn't sign anyone out.
+- **U16.** The local copy's sign-in exists only in the local copy. The shared app has no such screen or routes, whatever the request.
 
-### The user menu
+## Screens
 
-- **U14.** At the far right of the top bar, a round button holds the signed-in person's initials. It opens a menu that shows their name and email, then the theme choice, Light, Dark or System, then Sign out. See N7 and N8 for the theme.
-- **U15.** The menu works by keyboard: Enter or Space opens it, the arrow keys move through it, Enter chooses, and Escape closes it and returns focus to the button.
+### Sign-in screen
 
-## Design
+The page background in the current mode, with one panel in the middle, 400px wide. The panel holds the Accountable wordmark, set as in the top bar, then "Sign in" as a section heading.
 
-### The sign-in screen
+In the shared app, the panel has Email and Password fields, labeled, and a full-width Sign in button in Sea Green with Midnight text. Field errors sit beside their field, as in F2: "Enter your email" and "Enter your password". The messages in U2 and U6 sit above the button, in ink, on the page color, rounded like inputs. Enter in either field signs in.
 
-```
-                 +-------------------------------------+
-                 | Accountable                          |
-                 |                                      |
-                 | Sign in                              |
-                 | Email     [                       ]  |
-                 | Password  [                       ]  |
-                 |                                      |
-                 | [            Sign in             ]  |
-                 | People are added by whoever runs     |
-                 | Accountable.                         |
-                 +-------------------------------------+
-```
+In the local copy, the panel says "This is a local copy with made-up data. Choose who to sign in as." in muted ink, then lists the four teammates as full-width buttons. Each shows the person's initials in the same circle as the menu button ([Shell](shell.md#shell)), their name, and their email in muted ink below it. Hover takes the page color, like the section links.
 
-One panel, 400px wide, centered on the page background, in the panel color with a 16px radius, like every other panel. The wordmark sits at its top in Instrument Sans, then "Sign in" as a page title, then the two fields with their labels above them, then the Primary button across the panel's width. The note under the button is in muted ink at body size. Errors appear above the button in the same style as form errors (F2). The screen follows the theme remembered in this browser, so it's dark in dark mode, and it has no menu of its own. The email field is focused when the screen opens, and Enter in either field signs in. While signing in, the button reads "Signing in" and can't be pressed again.
-
-### The menu button and menu
-
-The button is a 32px circle in Marigold with the initials in On bright fill, set in the label style. Marigold keeps it apart from the current section's Sea Green pill. Its label for screen readers is "Your account", and its tooltip is the person's name. It's reached by keyboard like any other control and gets the usual focus ring.
-
-The menu is a Radix dropdown menu on the panel color, with the Shadow token and an 8px radius, opening under the button and aligned to its right edge:
-
-```
-+------------------------------+
-| Alex Rivera                  |
-| alex@accountable.test        |
-|------------------------------|
-| Theme                        |
-|   Light                      |
-|   Dark                    ✓  |
-|   System                     |
-|------------------------------|
-| Sign out                     |
-+------------------------------+
-```
-
-The name is in ink at body size and the email under it in muted ink, with the email in JetBrains Mono because it's an identifier. "Theme" is a label in muted ink, and the three choices are radio items, with a check beside the one chosen. The highlighted item uses the Hover token. Dividers are 1px lines in the Grid color. Dialogs are modal, so the menu can't be opened while one is open.
-
-### How the backend knows who's signed in
-
-The browser signs in with `@supabase/supabase-js`, using only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. supabase-js keeps the session in the browser's storage and renews it before it runs out. Every API request carries the current access token in an `Authorization: Bearer` header. The app uses no cookies, so another website can't make the browser send a signed-in request.
-
-On every request, the backend checks the token's signature against the public keys Supabase publishes at `SUPABASE_URL/auth/v1/.well-known/jwks.json`, and checks that it hasn't expired, that its issuer is `SUPABASE_URL/auth/v1`, and that its audience and role are `authenticated`. It never asks Supabase whether the session is still open, so a token stays good until it expires, Supabase's default being an hour (U5). It keeps the keys in memory and fetches them again when a token names a key it doesn't have, at most once a minute, counting a fetch that failed. A token whose key is already in hand never waits on a fetch. If it can't fetch them, it answers 503 with "Can't check your sign-in right now.", which the app shows as a failed read (N6). The person is the token's `sub`, with their email and display name from its `email` and `user_metadata` claims.
-
-The backend keeps a `users` table of everyone who has signed in, so it can show other people's names. It writes a person's row the first time they make a request, and again only when their name or email has changed. Each record's `created_by` and `updated_by` point at this table, and a blank one shows "Sample data" (U13).
-
-`GET /api/me` returns the signed-in person's id, name, email and initials, worked out in one place in the backend (U9), and the menu shows those.
-
-### Test sign-in
-
-The end-to-end tests, `npm run dev:local` and ui-check sign in without anyone's real password and never reach Supabase. When `ACCOUNTABLE_TEST_SIGN_IN` is set, the backend also serves a stand-in for the parts of Supabase Auth that supabase-js uses, under `/test-auth/auth/v1/`: signing in with a password, renewing and ending a session, reading the user, and the public keys. It signs its tokens with a key it makes when it starts, and `SUPABASE_URL` points the browser and the backend's token check at it, so everything else runs exactly as it does against Supabase. Vite passes `/test-auth` to the backend as it does `/api`.
-
-The stand-in knows two made-up people, listed with their made-up password in `e2e/people.json`: Alex Rivera, `alex@accountable.test`, with a display name, and `jordan@accountable.test`, with none, so the email fallback is tested too. The backend refuses to start with `ACCOUNTABLE_TEST_SIGN_IN` set if `DATABASE_URL` is set or it's running on Render, so the stand-in can never sit in front of the team's data.
+The theme is this browser's saved choice ([L2](shell.md#theme)), and there's no menu to change it until someone signs in.

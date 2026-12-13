@@ -1,104 +1,88 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mockApi, renderApp, user } from "../../test-utils";
-import type { Dashboard as Figures } from "../queries";
+import type { Dashboard as Figures, FollowUp, TimelineEntry } from "../queries";
 import { Dashboard } from "./Dashboard";
 
-const TODAY = new Date(2026, 11, 8, 10, 0);
-const FAILED = { status: 500, body: { detail: "Something went wrong." } };
+const TODAY = "2026-10-31";
+const WON_DEALS = "/deals?stage=won&sort=close_date&dir=desc";
 
-const MONTHS = Array.from({ length: 12 }, (_, index) => {
-  const month = new Date(2026, index, 1);
+const MONTH_NAMES = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"];
+
+function months(revenue: number[], deals: number[]): Figures["months"] {
+  return MONTH_NAMES.map((label, index) => ({
+    month: `m${index}`,
+    label,
+    revenue: revenue[index],
+    deals: deals[index],
+  }));
+}
+
+const SAM = { kind: "contact", id: 4, name: "Sam Carter" } as const;
+const SUPPORT = { kind: "deal", id: 7, name: "Annual support" } as const;
+
+function followUp(id: number, description: string, follow_up_date: string, extra: Partial<FollowUp> = {}): FollowUp {
+  return { id, description, follow_up_date, overdue: follow_up_date < TODAY, about: SUPPORT, ...extra };
+}
+
+const CALL_SAM = followUp(5, "Call Sam back", "2026-10-22", { about: SAM });
+const SEND_CONTRACT = followUp(6, "Send the contract", TODAY);
+const CHECK_IN = followUp(8, "Check in after the launch", "2026-11-09");
+
+function entry(id: number, description: string, extra: Partial<TimelineEntry> = {}): TimelineEntry {
   return {
-    month: `2026-${String(index + 1).padStart(2, "0")}`,
-    label: month.toLocaleString("en-US", { month: "short" }),
-    revenue: index === 10 ? 52000 : index === 11 ? 18000 : 0,
-    deals: index === 10 ? 2 : index === 11 ? 1 : 0,
+    kind: "activity",
+    id,
+    at: "2026-10-30T15:20:00Z",
+    type: "email",
+    description,
+    follow_up_date: null,
+    follow_up_done: false,
+    about: SAM,
+    created_by: null,
+    ...extra,
   };
-});
+}
 
-const FIGURES: Figures = {
-  today: "2026-12-08",
-  overdue_follow_ups: 2,
-  late_deals: 1,
-  revenue_this_month: 18000,
-  revenue_last_month: 52000,
-  deals_won_this_month: 1,
-  deals_won_last_month: 2,
-  open_pipeline: 164000,
-  open_deals: 4,
-  expected_revenue: 49200,
-  expected_share: 30,
-  months: MONTHS,
-  band: [
-    { stage: "new", value: 8000, count: 1 },
-    { stage: "qualified", value: 20000, count: 1 },
-    { stage: "proposal", value: 36000, count: 1 },
-    { stage: "negotiation", value: 100000, count: 1 },
-  ],
-  funnel: [
-    { stage: "new", value: 234000, carried: null },
-    { stage: "qualified", value: 200000, carried: 85 },
-    { stage: "proposal", value: 150000, carried: 75 },
-    { stage: "negotiation", value: 120000, carried: 80 },
-    { stage: "won", value: 70000, carried: 58 },
-  ],
-  follow_ups: {
-    overdue: 2,
-    upcoming: 1,
-    items: [
-      {
-        id: 21,
-        description: "Send the revised quote",
-        follow_up_date: "2026-12-01",
-        overdue: true,
-        about: { kind: "deal", id: 5, name: "Annual support" },
-      },
-      {
-        id: 22,
-        description: "Check in after the trial",
-        follow_up_date: "2026-12-04",
-        overdue: true,
-        about: { kind: "contact", id: 11, name: "Sam Carter" },
-      },
-      {
-        id: 23,
-        description: "Confirm the start date",
-        follow_up_date: "2026-12-08",
-        overdue: false,
-        about: { kind: "contact", id: 12, name: "Ana Lopez" },
-      },
+/** A month with known answers: $42,000 won from two deals, against $7,000 from one in September. */
+function figures(extra: Partial<Figures> = {}): Figures {
+  return {
+    today: TODAY,
+    overdue_follow_ups: 1,
+    late_deals: 2,
+    revenue_this_month: 42000,
+    revenue_last_month: 7000,
+    deals_won_this_month: 2,
+    deals_won_last_month: 1,
+    open_pipeline: 10000,
+    open_deals: 4,
+    expected_revenue: 3650,
+    expected_share: 37,
+    months: months([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7000, 42000], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2]),
+    band: [
+      { stage: "new", value: 1000, count: 1 },
+      { stage: "qualified", value: 0, count: 0 },
+      { stage: "proposal", value: 9000, count: 2 },
+      { stage: "negotiation", value: 0, count: 0 },
     ],
-  },
-  recent: [
-    {
-      kind: "stage_change",
-      id: 3,
-      at: "2026-12-07T15:20:00",
-      type: null,
-      description: "Moved from Proposal to Negotiation",
-      follow_up_date: null,
-      follow_up_done: false,
-      about: { kind: "deal", id: 5, name: "Annual support" },
-      added_by_name: null,
-    },
-    {
-      kind: "activity",
-      id: 9,
-      at: "2026-12-06T09:05:00",
-      type: "call",
-      description: "Called about the renewal",
-      follow_up_date: null,
-      follow_up_done: false,
-      about: { kind: "contact", id: 11, name: "Sam Carter" },
-      added_by_name: null,
-    },
-  ],
-};
+    funnel: [
+      { stage: "new", value: 68000, carried: null },
+      { stage: "qualified", value: 58000, carried: 85 },
+      { stage: "proposal", value: 58000, carried: 100 },
+      { stage: "negotiation", value: 49000, carried: 84 },
+      { stage: "won", value: 49000, carried: 100 },
+    ],
+    follow_ups: { overdue: 1, upcoming: 2, items: [CALL_SAM, SEND_CONTRACT, CHECK_IN] },
+    recent: [
+      entry(1, "Sent the proposal"),
+      entry(2, "Moved from Proposal to Negotiation", { kind: "stage_change", type: null, about: SUPPORT }),
+    ],
+    ...extra,
+  };
+}
 
-const QUIET: Figures = {
-  ...FIGURES,
+const NOTHING_YET = figures({
   overdue_follow_ups: 0,
   late_deals: 0,
   revenue_this_month: 0,
@@ -109,169 +93,258 @@ const QUIET: Figures = {
   open_deals: 0,
   expected_revenue: 0,
   expected_share: 0,
-  months: MONTHS.map((month) => ({ ...month, revenue: 0, deals: 0 })),
-  band: FIGURES.band.map((stage) => ({ ...stage, value: 0, count: 0 })),
-  funnel: FIGURES.funnel.map((stage) => ({ ...stage, value: 0, carried: null })),
+  months: months(Array(12).fill(0), Array(12).fill(0)),
+  band: (["new", "qualified", "proposal", "negotiation"] as const).map((stage) => ({ stage, value: 0, count: 0 })),
+  funnel: (["new", "qualified", "proposal", "negotiation", "won"] as const).map((stage) => ({
+    stage,
+    value: 0,
+    carried: null,
+  })),
   follow_ups: { overdue: 0, upcoming: 0, items: [] },
   recent: [],
-};
+});
 
-function section(name: string) {
-  return within(screen.getByRole("region", { name }));
-}
-
-function show(routes: Record<string, unknown>) {
-  const calls = mockApi(routes);
-  const view = renderApp(<Dashboard />);
-  return { calls, ...view };
-}
+const SERVER_ERROR = { status: 500, body: { detail: "Something went wrong." } };
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"], now: TODAY });
+  // Only the date is fixed, so the figures are for today and aren't read again for a new day.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 31, 12, 0) });
 });
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("the dashboard", () => {
-  it("sums up what's overdue and late in one line", async () => {
-    show({ "GET /dashboard": FIGURES });
-    expect((await screen.findByTestId("summary")).textContent).toBe("2 follow-ups overdue and 1 deal running late.");
+function show(dashboard: Figures | (() => { status?: number; body: unknown }), routes: Record<string, unknown> = {}) {
+  const calls = mockApi({ "GET /dashboard": dashboard, ...routes });
+  const view = renderApp(<Dashboard />);
+  return { calls, ...view };
+}
+
+function region(name: string) {
+  return within(screen.getByRole("region", { name }));
+}
+
+/** A stage's block in the pipeline band, line by line. */
+function stageInBand(stage: string) {
+  return Array.from(screen.getByTestId(`band-${stage}`).children, (line) => line.textContent);
+}
+
+async function figuresShown() {
+  await screen.findByText("1 follow-up overdue and 2 deals running late.");
+}
+
+describe("the summary line", () => {
+  it.each([
+    [0, 0, "No follow-ups overdue and no deals running late."],
+    [1, 1, "1 follow-up overdue and 1 deal running late."],
+    [6, 5, "6 follow-ups overdue and 5 deals running late."],
+  ])("reads right for %i overdue follow-ups and %i late deals", async (overdue, late, line) => {
+    show(figures({ overdue_follow_ups: overdue, late_deals: late }));
+    expect(await screen.findByText(line)).toBeTruthy();
+  });
+});
+
+describe("the headline figures", () => {
+  it("shows revenue won this month beside last month's, linking to the won deals", async () => {
+    show(figures());
+    await figuresShown();
+    const link = region("Revenue won").getByRole("link", { name: /^Revenue won in October/ });
+    expect(link.getAttribute("href")).toBe(WON_DEALS);
+    expect(within(link).getByText("$42,000")).toBeTruthy();
+    expect(within(link).getByText("September $7,000")).toBeTruthy();
   });
 
-  it("says when nothing is overdue or late", async () => {
-    show({ "GET /dashboard": { ...QUIET, overdue_follow_ups: 1 } });
-    expect((await screen.findByTestId("summary")).textContent).toBe("1 follow-up overdue and no deals running late.");
+  it("shows deals won this month beside last month's, linking to the won deals", async () => {
+    show(figures());
+    await figuresShown();
+    const deals = region("Deals won");
+    expect(deals.getByRole("link", { name: "Deals won in October" }).getAttribute("href")).toBe(WON_DEALS);
+    expect(deals.getByTestId("deals-this-month").textContent).toBe("2");
+    expect(deals.getByTestId("deals-last-month").textContent).toBe("September 1");
   });
 
-  it("shows revenue won this month and last, linking to the won deals", async () => {
-    show({ "GET /dashboard": FIGURES });
-
-    expect((await screen.findByTestId("revenue-this-month")).textContent).toBe("$18,000");
-    expect(screen.getByTestId("revenue-last-month").textContent).toBe("November $52,000");
-    const revenue = section("Revenue won");
-    expect(revenue.getByText("Revenue won in December")).toBeTruthy();
-    expect(revenue.getByRole("link").getAttribute("href")).toBe("/deals?stage=won&sort=close_date&dir=desc");
-    expect(revenue.getByRole("img", { name: /Revenue won per month/ })).toBeTruthy();
-  });
-
-  it("shows the open pipeline and expected revenue, linking to the Pipeline", async () => {
-    show({ "GET /dashboard": FIGURES });
-
-    const strip = within(await screen.findByRole("region", { name: "Open pipeline" }));
-    const pipeline = strip.getByRole("link", { name: /^Open pipeline/ });
-    expect(pipeline.textContent).toBe("Open pipeline$164,0004 open deals");
-    expect(pipeline.getAttribute("href")).toBe("/pipeline");
-    const expected = strip.getByRole("link", { name: /^Expected revenue/ });
-    expect(expected.textContent).toBe("Expected revenue$49,20030% of open pipeline");
+  it("shows the open pipeline and expected revenue, each linking to the Pipeline", async () => {
+    show(figures());
+    await figuresShown();
+    const pipeline = region("Open pipeline");
+    const open = pipeline.getByRole("link", { name: /^Open pipeline/ });
+    const expected = pipeline.getByRole("link", { name: /^Expected revenue/ });
+    expect(open.getAttribute("href")).toBe("/pipeline");
+    expect(within(open).getByText("$10,000")).toBeTruthy();
+    expect(within(open).getByText("4 open deals")).toBeTruthy();
     expect(expected.getAttribute("href")).toBe("/pipeline");
-    expect(strip.getByTestId("pipeline-band")).toBeTruthy();
+    expect(within(expected).getByText("$3,650")).toBeTruthy();
+    expect(within(expected).getByText("37% of open pipeline")).toBeTruthy();
   });
 
-  it("shows deals won this month and last, with the chart and funnel", async () => {
-    show({ "GET /dashboard": FIGURES });
+  it("names last month right across the turn of the year", async () => {
+    vi.setSystemTime(new Date(2026, 0, 31, 12, 0));
+    show(figures({ today: "2026-01-31" }));
+    expect(await screen.findByRole("link", { name: "Deals won in January" })).toBeTruthy();
+    expect(region("Deals won").getByTestId("deals-last-month").textContent).toBe("December 1");
+  });
+});
 
-    expect((await screen.findByTestId("deals-this-month")).textContent).toBe("1");
-    expect(screen.getByTestId("deals-last-month").textContent).toBe("November 2");
-    const won = section("Deals won");
-    expect(won.getByRole("link", { name: "Deals won in December" }).getAttribute("href")).toBe(
-      "/deals?stage=won&sort=close_date&dir=desc",
-    );
-    expect(won.getByRole("img", { name: /Deals won per month/ })).toBeTruthy();
-    expect(section("Sales funnel").getByRole("img", { name: /Sales funnel/ })).toBeTruthy();
+describe("the pipeline band", () => {
+  it("shows each open stage's value and deal count, and opens the Pipeline", async () => {
+    show(figures());
+    const band = await screen.findByRole("link", { name: "Open the pipeline" });
+    expect(band.getAttribute("href")).toBe("/pipeline");
+    expect(stageInBand("new")).toEqual(["New", "$1,000", "1 deal"]);
+    expect(stageInBand("qualified")).toEqual(["Qualified", "$0", "0 deals"]);
+    expect(stageInBand("proposal")).toEqual(["Proposal", "$9,000", "2 deals"]);
+    expect(stageInBand("negotiation")).toEqual(["Negotiation", "$0", "0 deals"]);
+  });
+});
+
+describe("the charts", () => {
+  it("shows revenue and deals won per month, and the funnel, each described for screen readers", async () => {
+    show(figures());
+    await figuresShown();
+    expect(
+      screen.getByRole("img", {
+        name: "Revenue won per month for the last 12 months, ending at $42,000 so far this month",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("img", { name: "Deals won per month for the last 12 months, with 2 so far this month" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("img", { name: /^Sales funnel, value reaching each stage: New \$68,000/ })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Revenue and deals won per month" })).toBeTruthy();
+  });
+});
+
+describe("follow-ups", () => {
+  function rows() {
+    return screen.getAllByTestId("follow-up").map((row) => within(row));
+  }
+
+  it("lists each one with its date and a link to what it's about, marking the overdue ones", async () => {
+    show(figures());
+    await figuresShown();
+    expect(region("Follow-ups").getByText("1 overdue, 2 upcoming")).toBeTruthy();
+
+    const [late, today, later] = rows();
+    expect(late.getByText("Call Sam back")).toBeTruthy();
+    expect(late.getByText("Overdue")).toBeTruthy();
+    expect(late.getByText("Oct 22")).toBeTruthy();
+    expect(late.getByRole("link", { name: "Sam Carter" }).getAttribute("href")).toBe("/contacts/4");
+
+    expect(today.getByText("Today")).toBeTruthy();
+    expect(today.queryByText("Overdue")).toBeNull();
+    expect(today.getByRole("link", { name: "Annual support" }).getAttribute("href")).toBe("/deals/7");
+
+    expect(later.getByText("Nov 9")).toBeTruthy();
+    expect(later.queryByText("Overdue")).toBeNull();
   });
 
-  it("lists follow-ups with what they're about, overdue ones marked", async () => {
-    show({ "GET /dashboard": FIGURES });
+  it("takes a follow-up off the list once it's ticked done", async () => {
+    let dashboard = figures();
+    const { calls } = show(() => ({ body: dashboard }), { "PATCH /activities/5": { id: 5 } });
+    await figuresShown();
 
-    expect((await screen.findByTestId("follow-up-counts")).textContent).toBe("2 overdue, 1 upcoming");
-    const rows = screen.getAllByTestId("follow-up").map((row) => within(row));
-    expect(rows).toHaveLength(3);
+    dashboard = figures({ follow_ups: { overdue: 0, upcoming: 2, items: [SEND_CONTRACT, CHECK_IN] } });
+    await user().click(screen.getByRole("checkbox", { name: "Mark Call Sam back done" }));
 
-    expect(rows[0].getByText("Send the revised quote")).toBeTruthy();
-    expect(rows[0].getByRole("link", { name: "Annual support" }).getAttribute("href")).toBe("/deals/5");
-    expect(rows[0].getByText("Overdue")).toBeTruthy();
-    expect(rows[0].getByText("Dec 1")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Call Sam back")).toBeNull());
+    expect(calls).toContainEqual({ method: "PATCH", path: "/activities/5", body: { follow_up_done: true } });
+    expect(await region("Follow-ups").findByText("0 overdue, 2 upcoming")).toBeTruthy();
+  });
+});
 
-    expect(rows[1].getByRole("link", { name: "Sam Carter" }).getAttribute("href")).toBe("/contacts/11");
+describe("recent activity", () => {
+  it("lists what happened, each with when and a link to its contact or deal", async () => {
+    show(figures());
+    await figuresShown();
+    const [email, stageChange] = screen.getAllByTestId("recent-entry").map((row) => within(row));
 
-    expect(rows[2].queryByText("Overdue")).toBeNull();
-    expect(rows[2].getByText("Today")).toBeTruthy();
+    expect(email.getByText("Sent the proposal")).toBeTruthy();
+    expect(email.getByText(/Oct 30, \d+:20 [AP]M/)).toBeTruthy();
+    expect(email.getByRole("link", { name: "Sam Carter" }).getAttribute("href")).toBe("/contacts/4");
+
+    expect(stageChange.getByText("Moved from Proposal to Negotiation")).toBeTruthy();
+    expect(stageChange.getByRole("link", { name: "Annual support" }).getAttribute("href")).toBe("/deals/7");
+  });
+});
+
+describe("with nothing in it yet", () => {
+  it("shows a designed empty state in every chart and list", async () => {
+    show(NOTHING_YET);
+    expect(await screen.findByText("No follow-ups overdue and no deals running late.")).toBeTruthy();
+    expect(region("Revenue won").getByText("Revenue will show here once you've won a deal.")).toBeTruthy();
+    expect(region("Deals won").getByText("Wins will show here month by month.")).toBeTruthy();
+    expect(region("Sales funnel").getByText("Deals will show here once you've added some.")).toBeTruthy();
+    expect(region("Follow-ups").getByText("No follow-ups due.")).toBeTruthy();
+    expect(region("Recent activity").getByText("Nothing has happened yet.")).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
   });
 
-  it("ticks a follow-up done, which takes it off the list", async () => {
-    let figures = FIGURES;
-    const { calls } = show({
-      "GET /dashboard": () => ({ body: figures }),
-      "PATCH /activities/21": () => {
-        const items = FIGURES.follow_ups.items.filter((item) => item.id !== 21);
-        figures = { ...FIGURES, follow_ups: { overdue: 1, upcoming: 1, items } };
-        return { body: { id: 21, follow_up_done: true } };
-      },
+  it("shows zeros for the figures and every open stage, and never divides by zero", async () => {
+    show(NOTHING_YET);
+    await screen.findByText("No follow-ups overdue and no deals running late.");
+    expect(region("Revenue won").getByTestId("revenue-this-month").textContent).toBe("$0");
+    expect(region("Open pipeline").getByText("0 open deals")).toBeTruthy();
+    expect(region("Open pipeline").getByText("0% of open pipeline")).toBeTruthy();
+    expect(stageInBand("new")).toEqual(["New", "$0", "0 deals"]);
+    expect(stageInBand("negotiation")).toEqual(["Negotiation", "$0", "0 deals"]);
+    expect(document.body.textContent).not.toMatch(/NaN|Infinity/);
+  });
+});
+
+describe("when the figures can't be read", () => {
+  it("says so instead of showing figures, and reads them again on Try again", async () => {
+    let reads = 0;
+    show(() => {
+      reads += 1;
+      return reads === 1 ? SERVER_ERROR : { body: figures() };
     });
-    await screen.findAllByTestId("follow-up");
 
-    await user().click(screen.getByRole("checkbox", { name: "Mark Send the revised quote done" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't load this.");
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeTruthy();
+    expect(screen.queryByRole("region")).toBeNull();
 
-    await waitFor(() => expect(screen.queryByText("Send the revised quote")).toBeNull());
-    expect(screen.getByTestId("follow-up-counts").textContent).toBe("1 overdue, 1 upcoming");
-    expect(calls).toContainEqual({ method: "PATCH", path: "/activities/21", body: { follow_up_done: true } });
+    await user().click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await figuresShown();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("lists recent activity with links and times", async () => {
-    show({ "GET /dashboard": FIGURES });
+  it("keeps the figures it has when a later read fails, and says they may be out of date", async () => {
+    let failing = false;
+    const { client } = show(() => (failing ? SERVER_ERROR : { body: figures() }));
+    await figuresShown();
 
-    const entries = (await screen.findAllByTestId("recent-entry")).map((entry) => within(entry));
-    expect(entries).toHaveLength(2);
-    expect(entries[0].getByText("Moved from Proposal to Negotiation")).toBeTruthy();
-    expect(entries[0].getByRole("link", { name: "Annual support" }).getAttribute("href")).toBe("/deals/5");
-    expect(entries[0].getByText("Dec 7, 3:20 PM")).toBeTruthy();
-    expect(entries[1].getByText("Called about the renewal")).toBeTruthy();
-    expect(entries[1].getByRole("link", { name: "Sam Carter" }).getAttribute("href")).toBe("/contacts/11");
+    failing = true;
+    await act(() => client.refetchQueries({ queryKey: ["dashboard"] }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't refresh this, so it may be out of date.");
+    expect(region("Revenue won").getByTestId("revenue-this-month").textContent).toBe("$42,000");
   });
+});
 
-  it("says what will appear before there's anything to show", async () => {
-    show({ "GET /dashboard": QUIET });
+describe("sections another area adds", () => {
+  function Owed() {
+    return <section aria-label="What customers owe">Owed</section>;
+  }
+  function Spent() {
+    return <section aria-label="What we owe">Spent</section>;
+  }
 
-    expect((await screen.findByTestId("summary")).textContent).toBe("No follow-ups overdue and no deals running late.");
-    expect(section("Revenue won").getByText("Revenue will show here once you've won a deal.")).toBeTruthy();
-    expect(section("Revenue won").queryByRole("img")).toBeNull();
-    expect(section("Deals won").getByText("Wins will show here month by month.")).toBeTruthy();
-    expect(section("Sales funnel").getByText("Deals will show here once you've added some.")).toBeTruthy();
-    expect(section("Follow-ups").getByText("No follow-ups due.")).toBeTruthy();
-    expect(section("Recent activity").getByText("Nothing has happened yet.")).toBeTruthy();
-    expect(screen.getByTestId("revenue-this-month").textContent).toBe("$0");
-  });
-
-  it("names the months from the figures' own day", async () => {
-    show({ "GET /dashboard": { ...FIGURES, today: "2027-01-01" } });
-    expect(await screen.findByText("Revenue won in January")).toBeTruthy();
-    expect(screen.getByTestId("revenue-last-month").textContent).toBe("December $52,000");
-  });
-
-  it("shows no figures when they can't be read, and offers Try again", async () => {
-    let fail = true;
-    show({ "GET /dashboard": () => (fail ? FAILED : { body: FIGURES }) });
-
-    expect(await screen.findByText("Couldn't load this.")).toBeTruthy();
-    expect(screen.queryByTestId("summary")).toBeNull();
-    expect(screen.queryByTestId("revenue-this-month")).toBeNull();
-
-    fail = false;
-    await user().click(screen.getByRole("button", { name: "Try again" }));
-    expect((await screen.findByTestId("revenue-this-month")).textContent).toBe("$18,000");
-  });
-
-  it("keeps the figures when a later read fails, and says so", async () => {
-    let fail = false;
-    const { client } = show({ "GET /dashboard": () => (fail ? FAILED : { body: FIGURES }) });
-    await screen.findByTestId("summary");
-
-    fail = true;
-    await client.refetchQueries({ queryKey: ["dashboard"] });
-
-    expect(await screen.findByText("Couldn't refresh this, so it may be out of date.")).toBeTruthy();
-    expect(screen.getByTestId("revenue-this-month").textContent).toBe("$18,000");
+  it("come below the dashboard's own, in their order", async () => {
+    mockApi({ "GET /dashboard": figures() });
+    renderApp(
+      <Dashboard
+        sections={[
+          { name: "owed", Section: Owed },
+          { name: "spent", Section: Spent },
+        ]}
+      />,
+    );
+    await figuresShown();
+    const regions = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
+    expect(regions.slice(-3)).toEqual(["Recent activity", "What customers owe", "What we owe"]);
   });
 });

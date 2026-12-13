@@ -5,15 +5,15 @@ import { Icon } from "../../components/Icon";
 import { money } from "../../lib/money";
 import { STAGE_NAMES, figures, isOpen, slideSteps } from "../deals";
 import type { Deal, Stage } from "../queries";
-import { DealCard } from "./DealCard";
+import { DealCard, type PickUpListeners } from "./DealCard";
 
 const HEADS: Record<Stage, string> = {
-  new: "bg-sea-green text-on-bright",
-  qualified: "bg-marigold text-on-bright",
-  proposal: "bg-coral text-on-bright",
-  negotiation: "bg-cerulean text-on-strong",
-  won: "bg-won text-on-won",
-  lost: "bg-raspberry text-on-strong",
+  new: "bg-sea-green text-midnight",
+  qualified: "bg-marigold text-midnight",
+  proposal: "bg-coral text-midnight",
+  negotiation: "bg-cerulean text-white",
+  won: "bg-ink text-on-won",
+  lost: "bg-raspberry text-white",
 };
 
 type Props = {
@@ -26,6 +26,7 @@ type Props = {
   place: number | null;
   /** One card's height and gap, in pixels, or 0 if no drag involves this column. */
   step: number;
+  pickUp: PickUpListeners;
   onAdd: (stage: Stage) => void;
   listRef: (stage: Stage, element: HTMLDivElement | null) => void;
 };
@@ -41,6 +42,7 @@ export const Column = memo(function Column({
   landedId,
   place,
   step,
+  pickUp,
   onAdd,
   listRef,
 }: Props) {
@@ -57,9 +59,10 @@ export const Column = memo(function Column({
         dragging={deal.id === draggingId}
         landed={deal.id === landedId}
         offset={slideSteps(index, draggedIndex, place) * step}
+        pickUp={pickUp}
       />
     ));
-  }, [deals, today, draggingId, landedId, place, step]);
+  }, [deals, today, draggingId, landedId, place, step, pickUp]);
 
   return (
     <section aria-label={STAGE_NAMES[stage]} data-testid={`column-${stage}`} className="flex min-h-0 min-w-0 flex-col">
@@ -99,7 +102,7 @@ export const Column = memo(function Column({
             <div
               data-testid="drop-gap"
               style={{ height: step - CARD_GAP, transform: `translateY(${LIST_PADDING + place * step}px)` }}
-              className="pointer-events-none absolute inset-x-0 top-0 rounded-card bg-slot transition-transform duration-150"
+              className="pointer-events-none absolute inset-x-0 top-0 rounded-card bg-line/50 transition-transform duration-150"
             />
           )}
           {cards}

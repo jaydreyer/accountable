@@ -1,82 +1,103 @@
-import { realpathSync } from "node:fs";
+import type { APIRequestContext, Browser, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import {
-  ALEX,
   COPY_URL,
   card,
   cardOrder,
   chooseInPicker,
+  chooseTeammate,
   dataCommand,
   dropAbove,
   makeCopyFolder,
-  openCopySignedIn,
-  signedInAs,
+  savedMove,
   startCopy,
+  tokenFor,
   type AppCopy,
 } from "./helpers";
 
-test.describe.configure({ mode: "serial", timeout: 120_000 });
+// startCopy waits up to 60s for a copy to start on a busy machine, so anything that starts one
+// needs that and time for its own work. Hooks don't take the tests' timeout, so they set it too.
+const ONE_START_MS = 120_000;
+test.describe.configure({ mode: "serial", timeout: ONE_START_MS });
 
-const COPY_API = `${COPY_URL}/api`;
-const SCREENS = ["/", "/organizations", "/contacts", "/deals", "/pipeline"];
+const SCREENS = ["/", "/organizations", "/contacts", "/deals", "/pipeline", "/products", "/bills"];
+const TEAMMATES = ["Alex Rivera", "Dana Whitfield", "Theo Brandt", "robin@accountable.example"];
 
 let folder: ReturnType<typeof makeCopyFolder>;
 let copy: AppCopy;
+/** The copy's API, signed in as one of its teammates. The copy has its own key, so the fixture's token won't do. */
+let api: APIRequestContext;
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ playwright }) => {
+  test.setTimeout(ONE_START_MS);
   folder = makeCopyFolder();
   copy = await startCopy(folder.database);
+
+  const signedOut = await playwright.request.newContext({ baseURL: COPY_URL });
+  const token = await tokenFor(signedOut, "Theo Brandt");
+  await signedOut.dispose();
+  api = await playwright.request.newContext({
+    baseURL: COPY_URL,
+    extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+  });
 });
 
+// The copy goes first, and each step allows for beforeAll having stopped partway.
 test.afterAll(async () => {
-  await copy.stop();
-  folder.remove();
+  await copy?.stop();
+  await api?.dispose();
+  folder?.remove();
 });
 
-// Pages signed in to the copy since it last started. A restart makes a new signing key.
-let signedIn = new WeakSet<import("@playwright/test").Page>();
-
-async function restart() {
+/** Restarts the copy. Left open, the page's Vite client reloads it as the server returns, cutting off the next goto. */
+async function restart(page: Page) {
+  await page.goto("about:blank");
   await copy.stop();
   copy = await startCopy(folder.database);
-  signedIn = new WeakSet();
 }
 
-async function goto(page: import("@playwright/test").Page, path: string) {
-  if (signedIn.has(page)) {
-    await page.goto(`${COPY_URL}${path}`);
-  } else {
-    await openCopySignedIn(page, COPY_URL, path);
-    signedIn.add(page);
+async function goto(page: Page, path: string) {
+  await page.goto(`${COPY_URL}${path}`);
+}
+
+/** Opens an address in a browser that hasn't signed in to the copy yet, and signs in there. */
+async function openSignedIn(page: Page, path: string) {
+  await goto(page, path);
+  await chooseTeammate(page, "Alex Rivera");
+}
+
+/** Checks a browser that has never signed in can still choose any of the four teammates. */
+async function expectAllTeammatesToChooseFrom(browser: Browser) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(COPY_URL);
+    for (const name of TEAMMATES) {
+      await expect(page.getByRole("button", { name })).toBeVisible();
+    }
+  } finally {
+    await context.close();
   }
 }
 
-/** Calls the copy's API as Alex Rivera, signed in to that copy. */
-async function asAlex(request: import("@playwright/test").APIRequestContext) {
-  return { headers: await signedInAs(request, ALEX.email, COPY_URL) };
-}
-
-test("changes survive a restart, including a card's place on the board", async ({ page, request }) => {
-  await goto(page, "/pipeline");
+test("changes survive a restart, including a card's place on the board and being signed in", async ({ page }) => {
+  await openSignedIn(page, "/pipeline");
   const order = await (async () => {
     await expect(page.locator("[data-deal]").first()).toBeVisible();
     return cardOrder(page, "negotiation");
   })();
   const [first, second, third] = order as string[];
 
-  await dropAbove(page, third, first);
-  await expect.poll(() => cardOrder(page, "negotiation")).toEqual([third, first, second, ...(order.slice(3) as string[])]);
-  await page.waitForLoadState("networkidle");
+  // Saved before the restart, which would otherwise cut off the request.
+  await savedMove(page, third, () => dropAbove(page, third, first));
+  await expect
+    .poll(() => cardOrder(page, "negotiation"))
+    .toEqual([third, first, second, ...(order.slice(3) as string[])]);
 
-  await request.post(`${COPY_API}/organizations`, {
-    data: { name: "Survives Restart Ltd" },
-    ...(await asAlex(request)),
-  });
+  expect((await api.post("/api/organizations", { data: { name: "Survives Restart Ltd" } })).ok()).toBe(true);
 
-  // Left open, the page's Vite client reloads it as the server returns, cutting off the next goto.
-  await page.goto("about:blank");
-  await restart();
+  await restart(page);
 
   await goto(page, "/pipeline");
   await expect(card(page, third)).toBeVisible();
@@ -86,24 +107,25 @@ test("changes survive a restart, including a card's place on the board", async (
   await expect(page.locator("tbody tr")).toHaveCount(1);
 });
 
-test("without yes, nothing is wiped", async ({ request }) => {
-  const before = (await (await request.get(`${COPY_API}/deals`, await asAlex(request))).json()).length;
+test("without yes, nothing is wiped", async () => {
+  const before = (await (await api.get("/api/deals")).json()).length;
   expect(before).toBeGreaterThan(0);
 
   const declined = dataCommand(folder.database, "empty", [], "no\n");
-  // The command names the file by its real path, with any link in the temporary folder followed.
-  expect(declined).toContain(`This is ${realpathSync(folder.database)}.`);
   expect(declined).toContain("deals");
   expect(declined).toContain("Nothing was changed.");
 
   const unanswered = dataCommand(folder.database, "seed");
   expect(unanswered).toContain("Nothing was changed.");
 
-  expect((await (await request.get(`${COPY_API}/deals`, await asAlex(request))).json()).length).toBe(before);
+  expect((await (await api.get("/api/deals")).json()).length).toBe(before);
 });
 
-test("npm run seed with the app running brings back the sample data, and a refresh shows it", async ({ page }) => {
-  await goto(page, "/organizations?q=survives");
+test("npm run seed with the app running brings back the sample data and keeps the teammates, and a refresh shows it", async ({
+  page,
+  browser,
+}) => {
+  await openSignedIn(page, "/organizations?q=survives");
   await expect(page.locator("tbody tr")).toHaveCount(1);
 
   expect(dataCommand(folder.database, "seed", ["--yes"])).toContain("Sample data restored.");
@@ -112,11 +134,37 @@ test("npm run seed with the app running brings back the sample data, and a refre
   await expect(page.getByText("No organizations match.")).toBeVisible();
 
   await goto(page, "/organizations");
-  await expect(page.locator("tbody tr")).toHaveCount(24);
+  await expect(page.locator("tbody tr")).toHaveCount(30);
+
+  await goto(page, "/products");
+  await expect(page.locator("tbody tr")).toHaveCount(10);
+  await expect(page.getByRole("checkbox", { name: "Show archived (2)" })).not.toBeChecked();
+
+  // The sample bills: unpaid ones, overdue ones among them, and every part of the Money section full (M3).
+  await goto(page, "/bills");
+  await expect(page.getByRole("button", { name: /^All/ })).toHaveAccessibleName("All (85)");
+  await expect(page.getByRole("button", { name: /^Overdue/ })).toHaveAccessibleName(/^Overdue \([3-9]\)$/);
+  await expect(page.locator("tbody tr").first().getByText("Overdue")).toBeVisible();
+  await goto(page, "/");
+  const money = page.getByRole("region", { name: "Money" });
+  await expect(money.getByRole("link", { name: /^What we owe/ })).toContainText(/\$[1-9][\d,]*\.\d\d/);
+  await expect(
+    money.getByRole("region", { name: "Bills to pay" }).getByRole("link", { name: /^Overdue/ }),
+  ).toContainText(/\$[1-9][\d,]*\.\d\d/);
+  await expect(money.getByRole("img", { name: /bills due from today/ })).toBeVisible();
+  await expect(money.getByRole("img", { name: /^Spending by category/ })).toBeVisible();
+  const months = money.getByRole("table", { name: "Spending by category for the last 12 months" }).locator("tbody tr");
+  await expect(months).toHaveCount(12);
+  for (const month of await months.all()) await expect(month.locator("td").last()).not.toHaveText("$0.00");
+
+  await expectAllTeammatesToChooseFrom(browser);
 });
 
-test("npm run empty with the app running leaves every screen working and inviting the first record", async ({ page }) => {
-  await goto(page, "/deals");
+test("npm run empty with the app running keeps the teammates and leaves every screen working and inviting the first record", async ({
+  page,
+  browser,
+}) => {
+  await openSignedIn(page, "/deals");
   await expect(page.locator("tbody tr").first()).toBeVisible();
 
   expect(dataCommand(folder.database, "empty", ["--yes"])).toContain("Database emptied.");
@@ -128,8 +176,16 @@ test("npm run empty with the app running leaves every screen working and invitin
   await expect(page.getByText("No organizations yet. Add the first one.")).toBeVisible();
   await goto(page, "/contacts");
   await expect(page.getByText("No contacts yet. Add the first one.")).toBeVisible();
+  await goto(page, "/products");
+  await expect(page.getByText("No products yet. Add the first one.")).toBeVisible();
+  await goto(page, "/bills");
+  await expect(page.getByText("No bills yet. Add the first one.")).toBeVisible();
   await goto(page, "/");
   await expect(page.getByText("No follow-ups due.")).toBeVisible();
+  const money = page.getByRole("region", { name: "Money" });
+  await expect(money.getByRole("link", { name: /^What we owe/ })).toHaveText("What we owe$0.000 unpaid bills");
+  await expect(money.getByText("No bills due in the next 30 days.")).toBeVisible();
+  await expect(money.getByText("Spending will show here once you've added bills.")).toBeVisible();
   await goto(page, "/pipeline");
   await expect(page.getByText("No deals yet. Add the first one.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add deal to New" })).toBeVisible();
@@ -137,16 +193,20 @@ test("npm run empty with the app running leaves every screen working and invitin
     await goto(page, path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   }
+
+  await expectAllTeammatesToChooseFrom(browser);
 });
 
 test("an emptied database stays empty after a restart", async ({ page }) => {
-  await restart();
-  await goto(page, "/deals");
+  await restart(page);
+  await openSignedIn(page, "/deals");
   await expect(page.getByText("No deals yet. Add the first one.")).toBeVisible();
 });
 
-test("from an empty database, the first organization, contact and deal can be added", async ({ page }) => {
-  await goto(page, "/organizations");
+test("from an empty database, the first organization, contact, deal, product and bill can be added", async ({
+  page,
+}) => {
+  await openSignedIn(page, "/organizations");
   await page.getByRole("button", { name: "Add organization" }).first().click();
   await page.getByRole("dialog").getByLabel("Name").fill("First Co");
   await page.getByRole("dialog").getByRole("button", { name: "Save organization" }).click();
@@ -171,4 +231,20 @@ test("from an empty database, the first organization, contact and deal can be ad
 
   await goto(page, "/");
   await expect(page.getByTestId("band-new")).toContainText("$5,000");
+
+  await goto(page, "/products");
+  await page.getByRole("button", { name: "Add product" }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("First product");
+  await page.getByRole("dialog").getByLabel("Unit price").fill("49.50");
+  await page.getByRole("dialog").getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("row", { name: /^First product/ })).toContainText("$49.50");
+
+  await goto(page, "/bills");
+  await page.getByRole("button", { name: "Add bill" }).first().click();
+  await chooseInPicker(page, "Supplier", "First Co");
+  await page.getByRole("dialog").getByLabel("Bill number").fill("FIRST-1");
+  await page.getByRole("dialog").getByLabel("Category").selectOption("Office");
+  await page.getByRole("dialog").getByLabel("Amount").fill("120");
+  await page.getByRole("dialog").getByRole("button", { name: "Save bill" }).click();
+  await expect(page.getByRole("row", { name: /^First Co/ })).toContainText("$120.00");
 });

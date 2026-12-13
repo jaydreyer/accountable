@@ -1,31 +1,25 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { toast } from "sonner";
 import { z } from "zod";
 
 import { Field } from "../../components/Field";
 import { FormDialog } from "../../components/FormDialog";
 import { RecordPicker } from "../../components/RecordPicker";
-import { EMAIL_MESSAGE, isEmail } from "../../lib/validate";
+import { useNotify } from "../../lib/notify";
+import { showSaveError } from "../../lib/saveErrors";
+import { useCloseIfUnreadable } from "../../lib/useCloseIfUnreadable";
+import { EMAIL_MESSAGE, isEmail, link } from "../../lib/validate";
 import { capitalize } from "../../lib/words";
 import { useOrganizations, useSaveContact, type Contact, type ContactDetail, type Status } from "../queries";
-import { link } from "./links";
 import { OrganizationForm } from "./OrganizationForm";
-import { showSaveError } from "./server-errors";
-import { useCloseIfUnreadable } from "./useCloseIfUnreadable";
 
 const STATUSES: Status[] = ["lead", "qualified", "customer"];
-
-/** A contact saved without an organization can stay that way. New ones need one. */
-function organizationBlankAllowed(record?: Contact) {
-  return record !== undefined && record.organization_id === null;
-}
 
 function contactSchema(record?: Contact) {
   return z.object({
     name: z.string().trim().min(1, "Enter a name"),
-    organization_id: link(organizationBlankAllowed(record), "Choose an organization"),
+    organization_id: link(record !== undefined && record.organization_id === null, "Choose an organization"),
     email: z
       .string()
       .trim()
@@ -46,7 +40,7 @@ type Props = {
   onSaved?: (saved: ContactDetail) => void;
 };
 
-function defaultValues({ record, defaultName, defaultOrganizationId }: Props): Values {
+function initialValues(record?: Contact, defaultName?: string, defaultOrganizationId?: number | null): Values {
   return {
     name: record?.name ?? defaultName ?? "",
     organization_id: record ? record.organization_id : (defaultOrganizationId ?? null),
@@ -57,23 +51,11 @@ function defaultValues({ record, defaultName, defaultOrganizationId }: Props): V
   };
 }
 
-/** What the backend expects, with blanks sent as null. */
-function toSaved(values: Values) {
-  return {
-    name: values.name,
-    organization_id: values.organization_id,
-    email: values.email || null,
-    phone: values.phone || null,
-    job_title: values.job_title || null,
-    status: values.status,
-  };
-}
-
-export function ContactForm(props: Props) {
-  const { record, onClose, onSaved } = props;
+export function ContactForm({ record, defaultName, defaultOrganizationId, onClose, onSaved }: Props) {
   const organizations = useOrganizations();
   useCloseIfUnreadable([organizations], onClose);
   const save = useSaveContact(record?.id);
+  const notify = useNotify();
   const [addingOrganization, setAddingOrganization] = useState<string | null>(null);
 
   const {
@@ -87,9 +69,10 @@ export function ContactForm(props: Props) {
     formState: { errors },
   } = useForm<Values>({
     resolver: zodResolver(contactSchema(record)),
-    defaultValues: defaultValues(props),
+    defaultValues: initialValues(record, defaultName, defaultOrganizationId),
   });
 
+  const organizationBlankAllowed = record !== undefined && record.organization_id === null;
   const organizationOptions = organizations.data;
 
   // Until the list arrives, its picker would look like an empty list.
@@ -97,12 +80,19 @@ export function ContactForm(props: Props) {
 
   async function submit(values: Values) {
     try {
-      const saved = await save.mutateAsync(toSaved(values));
-      toast.success("Contact saved.");
+      const saved = await save.mutateAsync({
+        name: values.name,
+        organization_id: values.organization_id,
+        email: values.email || null,
+        phone: values.phone || null,
+        job_title: values.job_title || null,
+        status: values.status,
+      });
+      notify.success("Contact saved.");
       onSaved?.(saved);
       onClose();
     } catch (error) {
-      showSaveError(error, { setError, getValues });
+      showSaveError(error, { setError, getValues, notify });
     }
   }
 
@@ -128,7 +118,7 @@ export function ContactForm(props: Props) {
               noun="organization"
               value={field.value}
               options={organizationOptions}
-              placeholder={organizationBlankAllowed(record) ? "None" : "Choose an organization"}
+              placeholder={organizationBlankAllowed ? "None" : "Choose an organization"}
               invalid={!!errors.organization_id}
               onChange={(id) => {
                 field.onChange(id);

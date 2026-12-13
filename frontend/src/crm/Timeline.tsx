@@ -13,10 +13,10 @@ import { EditActivity, LogActivity } from "./forms/ActivityForm";
 import { useTickFollowUp, useTimeline, type About, type RecordKind, type TimelineEntry } from "./queries";
 
 const TYPE_STYLES = {
-  call: { label: "Call", fill: "bg-sea-green text-on-bright" },
-  email: { label: "Email", fill: "bg-marigold text-on-bright" },
-  note: { label: "Note", fill: "bg-coral text-on-bright" },
-  stage: { label: "Stage change", fill: "bg-cerulean text-on-strong" },
+  call: { label: "Call", fill: "bg-sea-green text-midnight" },
+  email: { label: "Email", fill: "bg-marigold text-midnight" },
+  note: { label: "Note", fill: "bg-coral text-midnight" },
+  stage: { label: "Stage change", fill: "bg-cerulean text-white" },
 };
 
 export function EntryIcon({ entry }: { entry: Pick<TimelineEntry, "type"> }) {
@@ -55,11 +55,6 @@ function FollowUp({ entry, today }: { entry: TimelineEntry; today: string }) {
   );
 }
 
-/** Who added an activity (A4, U13). */
-function addedBy(entry: Pick<TimelineEntry, "added_by_name">) {
-  return entry.added_by_name ? `Added by ${entry.added_by_name}` : "Sample data";
-}
-
 type EntryProps = {
   entry: TimelineEntry;
   today: string;
@@ -67,10 +62,7 @@ type EntryProps = {
   onDelete: (entry: TimelineEntry) => void;
 };
 
-/**
- * Memoized, with handlers that never change, so Show more draws only the new page
- * rather than every entry already showing.
- */
+/** Memoized, so Show more draws only the new entries rather than every one already showing. */
 const Entry = memo(function Entry({ entry, today, onEdit, onDelete }: EntryProps) {
   const style = TYPE_STYLES[entry.type ?? "stage"];
   return (
@@ -80,11 +72,13 @@ const Entry = memo(function Entry({ entry, today, onEdit, onDelete }: EntryProps
         <p className="font-medium whitespace-pre-wrap">{entry.description}</p>
         <p className="flex flex-wrap items-center gap-x-3 text-[13px] leading-[18px] text-muted">
           <span>{style.label}</span>
-          <span className="num text-[12px]">{formatDateTime(entry.at)}</span>
+          <span>
+            <span className="num text-[12px]">{formatDateTime(entry.at)}</span>
+            {entry.created_by && ` by ${entry.created_by.name}`}
+          </span>
           <Link to={aboutPath(entry.about)} className="link">
             {entry.about.name}
           </Link>
-          {entry.kind === "activity" && <span>{addedBy(entry)}</span>}
         </p>
         <FollowUp entry={entry} today={today} />
       </div>

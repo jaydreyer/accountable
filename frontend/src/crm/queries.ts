@@ -1,5 +1,4 @@
 import {
-  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -8,11 +7,13 @@ import {
   type Query,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useEffect } from "react";
 
 import { api } from "../lib/api";
 import { todayIso } from "../lib/dates";
+import { useNotify } from "../lib/notify";
+import { useWrite, type Authorship, type Holding, type Person } from "../lib/records";
+import { isSharedApp } from "../lib/session";
 import { useToday } from "../lib/useToday";
 import { applyMove, moveMessage, type Move } from "./deals";
 
@@ -29,16 +30,7 @@ export type Meta = {
 export type LinkedContact = { id: number; name: string; job_title: string | null; status: Status };
 export type LinkedDeal = { id: number; name: string; stage: Stage; value: number; close_date: string };
 
-/** When a record was added and last changed, and by whom. A blank name means nobody added it,
- * as with the sample data. */
-export type Recorded = {
-  created_at: string;
-  created_by_name: string | null;
-  updated_at: string;
-  updated_by_name: string | null;
-};
-
-export type Organization = Recorded & {
+export type Organization = {
   id: number;
   name: string;
   website: string | null;
@@ -51,9 +43,9 @@ export type OrganizationRow = Organization & {
   open_value: number;
   last_activity: string | null;
 };
-export type OrganizationDetail = Organization & { contacts: LinkedContact[]; deals: LinkedDeal[] };
+export type OrganizationDetail = Organization & Authorship & { contacts: LinkedContact[]; deals: LinkedDeal[] };
 
-export type Contact = Recorded & {
+export type Contact = {
   id: number;
   name: string;
   email: string | null;
@@ -64,9 +56,9 @@ export type Contact = Recorded & {
   status: Status;
 };
 export type ContactRow = Contact & { last_activity: string | null };
-export type ContactDetail = Contact & { deals: LinkedDeal[] };
+export type ContactDetail = Contact & Authorship & { deals: LinkedDeal[] };
 
-export type Deal = Recorded & {
+export type Deal = {
   id: number;
   name: string;
   organization_id: number | null;
@@ -80,6 +72,7 @@ export type Deal = Recorded & {
   close_date: string;
   position: number;
 };
+export type DealDetail = Deal & Authorship;
 export type MoveResult = { deal: Deal; changes: { close_date: string | null; new_customer: string | null } };
 
 export type About = { kind: "contact" | "deal"; id: number; name: string };
@@ -92,24 +85,12 @@ export type TimelineEntry = {
   follow_up_date: string | null;
   follow_up_done: boolean;
   about: About;
-  added_by_name: string | null;
+  /** Who logged the activity, or moved the deal for a stage change. */
+  created_by: Person | null;
 };
-export type OrganizationMatch = { id: number; name: string; industry: string | null };
-export type ContactMatch = { id: number; name: string; organization_name: string | null };
-export type DealMatch = { id: number; name: string; organization_name: string | null; value: number; stage: Stage };
-export type Matches<T> = { total: number; matches: T[] };
-export type SearchReply = {
-  organizations: Matches<OrganizationMatch>;
-  contacts: Matches<ContactMatch>;
-  deals: Matches<DealMatch>;
-};
-
-/** The signed-in person, as GET /api/me gives them. */
-export type Me = { id: string; name: string; email: string; initials: string };
-
 export type Timeline = { entries: TimelineEntry[]; total: number };
 
-export type Activity = Recorded & {
+export type Activity = {
   id: number;
   type: ActivityType;
   contact_id: number | null;
@@ -143,35 +124,9 @@ export type Dashboard = {
 
 export type RecordKind = "organizations" | "contacts" | "deals";
 
-export type OrganizationImpact = { contacts: number; deals: number };
+export type OrganizationImpact = { contacts: number; deals: number; held_by: Holding[] };
 export type ContactImpact = { deals: number; activities: number };
-export type DealImpact = { activities: number; stage_changes: number; won: boolean; value: number };
-
-/** How long typing pauses before the top-bar search asks the backend. */
-export const SEARCH_PAUSE_MS = 150;
-
-/**
- * The top-bar search, asked once typing pauses. While a newer search is on its way, the
- * last one's matches stay, with the text they're for.
- */
-export function useSearch(text: string) {
-  const wanted = text.trim();
-  const [asked, setAsked] = useState(wanted);
-  useEffect(() => {
-    const timer = setTimeout(() => setAsked(wanted), SEARCH_PAUSE_MS);
-    return () => clearTimeout(timer);
-  }, [wanted]);
-  return useQuery({
-    queryKey: ["search", asked],
-    queryFn: async () => ({ text: asked, reply: await api<SearchReply>(`/search?q=${encodeURIComponent(asked)}`) }),
-    enabled: asked !== "",
-    placeholderData: keepPreviousData,
-  });
-}
-
-export function useMe() {
-  return useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me"), staleTime: Infinity });
-}
+export type DealImpact = { activities: number; stage_changes: number; won: boolean; value: number; held_by: Holding[] };
 
 export function useMeta() {
   return useQuery({ queryKey: ["meta"], queryFn: () => api<Meta>("/meta"), staleTime: Infinity });
@@ -201,7 +156,7 @@ export function useDeals() {
 }
 
 export function useDeal(id: number) {
-  return useQuery({ queryKey: ["deals", id], queryFn: () => api<Deal>(`/deals/${id}`) });
+  return useQuery({ queryKey: ["deals", id], queryFn: () => api<DealDetail>(`/deals/${id}`) });
 }
 
 export function useDashboard() {
@@ -216,14 +171,6 @@ export function useDashboard() {
   }, [figuresFor, today, refetch]);
 
   return dashboard;
-}
-
-export function useDeleteImpact<T>(kind: RecordKind, id: number) {
-  return useQuery({
-    queryKey: [kind, id, "impact"],
-    queryFn: () => api<T>(`/${kind}/${id}/delete-impact`),
-    gcTime: 0,
-  });
 }
 
 const TIMELINE_PAGE = 50;
@@ -251,11 +198,6 @@ export function useTimeline(kind: RecordKind, id: number) {
   }, [shifted, refetch]);
 
   return timeline;
-}
-
-function useWrite<Input, Result>(write: (input: Input) => Promise<Result>) {
-  const client = useQueryClient();
-  return useMutation({ mutationFn: write, onSuccess: () => client.invalidateQueries() });
 }
 
 export type OrganizationValues = Pick<Organization, "name" | "website" | "industry" | "notes">;
@@ -312,21 +254,6 @@ export function useDeleteActivity() {
   return useWrite((id: number) => api<void>(`/activities/${id}`, { method: "DELETE" }));
 }
 
-/**
- * Leaves the deleted record's own queries alone, so a page that's about to close
- * doesn't refetch it and log a 404.
- */
-export function useDeleteRecord(kind: RecordKind, id: number) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<void>(`/${kind}/${id}`, { method: "DELETE" }),
-    onSuccess: () =>
-      client.invalidateQueries({
-        predicate: (query) => !(query.queryKey[0] === kind && query.queryKey[1] === id),
-      }),
-  });
-}
-
 const MOVE_KEY = ["move-deal"];
 
 /**
@@ -343,6 +270,7 @@ const confirmedDeals = new WeakMap<QueryClient, Deal[]>();
  */
 export function useMoveDeal() {
   const client = useQueryClient();
+  const notify = useNotify();
   const meta = useMeta();
 
   const place = (deals: Deal[], move: Move) => applyMove(deals, move, meta.data?.stages ?? [], todayIso());
@@ -386,12 +314,12 @@ export function useMoveDeal() {
         show(landed, move);
       }
       const message = moveMessage(result);
-      if (message) toast.success(message);
+      if (message) notify.success(message);
     },
     onError: (_error, move) => {
       const confirmed = confirmedDeals.get(client);
       if (confirmed) show(confirmed, move);
-      toast.error("Couldn't move that deal, so it's back where it was.");
+      notify.error("Couldn't move that deal, so it's back where it was.");
     },
     onSettled: () => {
       if (client.isMutating({ mutationKey: MOVE_KEY }) !== 1) return;
@@ -402,6 +330,11 @@ export function useMoveDeal() {
 }
 
 const TICK_KEY = ["tick-follow-up"];
+
+/** The shared app is reached over the internet, and the local copy runs on this computer (N5). */
+const TICK_FAILED = isSharedApp
+  ? "Couldn't save that. Check your internet connection."
+  : "Couldn't save that. Check that Accountable is still running.";
 
 const timelines = { predicate: (query: Query) => query.queryKey[2] === "timeline" };
 
@@ -441,6 +374,7 @@ function byDueDate(a: FollowUp, b: FollowUp) {
  */
 export function useTickFollowUp() {
   const client = useQueryClient();
+  const notify = useNotify();
   return useMutation({
     mutationKey: TICK_KEY,
     scope: { id: "follow-up-ticks" },
@@ -458,7 +392,7 @@ export function useTickFollowUp() {
       setTicked(client, id, !done);
       const followUp = context?.followUp;
       if (followUp) setFollowUps(client, (items) => [...items, followUp].sort(byDueDate));
-      toast.error("Couldn't save that. Check that Accountable is still running.");
+      notify.error(TICK_FAILED);
     },
     onSettled: () => {
       if (client.isMutating({ mutationKey: TICK_KEY }) === 1) return client.invalidateQueries();

@@ -10,12 +10,13 @@ import {
   type BarShapeProps,
 } from "recharts";
 
+import { AXIS_TEXT as CHART_AXIS_TEXT } from "../../components/charts/axes";
+import { ChartTooltip } from "../../components/charts/ChartTooltip";
+import { useSize } from "../../components/charts/useSize";
 import { plural } from "../../lib/words";
 import type { Dashboard } from "../queries";
-import { ChartTooltip } from "./ChartTooltip";
-import { useSize } from "./geometry";
 
-const AXIS_TEXT = { fill: "var(--color-muted)", fontSize: 12, fontFamily: "var(--font-mono)" };
+const AXIS_TEXT = { ...CHART_AXIS_TEXT, fill: "var(--color-muted)" };
 const MARGIN = { top: 32, right: 6, bottom: 24, left: 26 };
 
 type Month = Dashboard["months"][number];
@@ -92,14 +93,14 @@ export function DealsWonChart({ months }: { months: Dashboard["months"] }) {
             tickLine={false}
             tick={AXIS_TEXT}
           />
-          <Tooltip content={<Tip months={months} />} cursor={{ fill: "var(--color-hover)" }} />
+          <Tooltip content={<Tip months={months} />} cursor={{ fill: "var(--color-page)" }} />
           <Bar
             dataKey="deals"
             barSize={13}
             radius={[4, 4, 0, 0]}
             isAnimationActive={false}
             shape={(props: BarShapeProps) => (
-              <Rectangle {...props} fill={props.index === last ? "var(--color-bar-soft)" : "var(--color-won)"} />
+              <Rectangle {...props} fill={props.index === last ? "var(--color-bar-soft)" : "var(--color-ink)"} />
             )}
           >
             <LabelList dataKey="deals" content={soFar} />

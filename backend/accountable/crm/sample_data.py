@@ -7,13 +7,16 @@ addresses use the reserved .example domain.
 
 import calendar
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import Connection, insert
 
+from accountable import who
 from accountable.crm import rules
 from accountable.crm.tables import activities, contacts, organizations
+from accountable.sample import moment, put_down_to
+from accountable.users import add_missing_teammates, teammate
 
 # name, website slug, industry
 ORGANIZATIONS = [
@@ -325,16 +328,6 @@ def add_months(day: date, months: int, day_of_month: int | None = None) -> date:
     return date(year, month, min(wanted, calendar.monthrange(year, month)[1]))
 
 
-def moment(day: date, number: int) -> datetime:
-    """A working-hours time on a local day, in UTC with no zone, varied by number.
-
-    The hour repeats every 8 numbers. The activity types repeat every 3, so a repeat
-    of 3 or 9 here would put every note at the same time of day.
-    """
-    local = datetime.combine(day, time(9 + number * 5 % 8, number * 17 % 60))
-    return local.astimezone(UTC).replace(tzinfo=None)
-
-
 def path_to(stage: str) -> list[str]:
     return rules.OPEN_STAGES[: rules.OPEN_STAGES.index(stage) + 1]
 
@@ -370,8 +363,7 @@ def _lost_walks(today: date) -> list[Walk]:
     walks = []
     for number, (value, months_back, day, reached) in reversed(list(enumerate(LOSSES))):
         close_date = add_months(today, -months_back, day)
-        if close_date > today:
-            close_date = today
+        close_date = min(close_date, today)
         organization, contact = CLOSED_CLIENTS[(number * 2 + 5) % len(CLOSED_CLIENTS)]
         name = CLOSED_NAMES[(number * 3 + 1) % len(CLOSED_NAMES)]
         walks.append(Walk(name, organization, contact, value, close_date, [*path_to(reached), "lost"], close_date))
@@ -381,7 +373,7 @@ def _lost_walks(today: date) -> list[Walk]:
 def _add_people(conn: Connection, today: date) -> tuple[dict[str, int], dict[str, int], list[int]]:
     start = moment(today - timedelta(days=400), 1)
     org_ids = {}
-    for name, slug, industry, notes in ORGANIZATIONS:
+    for number, (name, slug, industry, notes) in enumerate(ORGANIZATIONS):
         org_ids[name] = conn.execute(
             insert(organizations)
             .values(
@@ -389,8 +381,7 @@ def _add_people(conn: Connection, today: date) -> tuple[dict[str, int], dict[str
                 website=f"https://www.{slug}.example",
                 industry=industry,
                 notes=notes,
-                created_at=start,
-                updated_at=start,
+                **put_down_to(number, start, today, every=3),
             )
             .returning(organizations.c.id)
         ).scalar_one()
@@ -423,8 +414,7 @@ def _add_people(conn: Connection, today: date) -> tuple[dict[str, int], dict[str
                 job_title=job_title,
                 organization_id=org_ids[organization],
                 status=status,
-                created_at=start,
-                updated_at=start,
+                **put_down_to(number, start, today, every=4),
             )
             .returning(contacts.c.id)
         ).scalar_one()
@@ -434,10 +424,14 @@ def _add_people(conn: Connection, today: date) -> tuple[dict[str, int], dict[str
 
 
 def _walk_deal(conn: Connection, walk: Walk, number: int, org_ids: dict, contact_ids: dict) -> tuple[int, date]:
-    """Adds a deal at New and moves it through each stage to where it ends up."""
+    """Adds a deal at New and moves it through each stage to where it ends up.
+
+    The teammate who added it makes most of its moves, and a colleague some of them.
+    """
     gap = 6 + number % 5
     steps = len(walk.stages) - 1
     first_day = walk.last_step - timedelta(days=gap * steps)
+    owner = teammate(number)
     deal_id = rules.add_deal(
         conn,
         {
@@ -450,10 +444,12 @@ def _walk_deal(conn: Connection, walk: Walk, number: int, org_ids: dict, contact
         },
         today=first_day,
         now=moment(first_day, number),
+        user_id=owner,
     )
     for step, stage in enumerate(walk.stages[1:], start=1):
         day = walk.last_step - timedelta(days=gap * (steps - step))
-        rules.change_stage(conn, deal_id, stage, today=day, now=moment(day, number + step))
+        mover = teammate(number + 1) if (number + step) % 3 == 0 else owner
+        rules.change_stage(conn, deal_id, stage, today=day, now=moment(day, number + step), user_id=mover)
     return deal_id, first_day
 
 
@@ -463,7 +459,20 @@ def _activity(number: int) -> tuple[str, str]:
     return kind, texts[number // 3 % len(texts)]
 
 
+def _activity_who(row: dict[str, Any], number: int, today: date) -> dict[str, Any]:
+    """Logged by one teammate. A done follow-up was ticked by the next, on its date, if that's passed."""
+    logged = who.added(teammate(number), row["occurred_at"])
+    if not row["follow_up_done"]:
+        return logged
+    ticked_on = min(row["follow_up_date"], today - timedelta(days=1))
+    ticked = moment(ticked_on, number + 1)
+    if ticked <= row["occurred_at"]:
+        return logged
+    return {**logged, **who.changed(teammate(number + 1), ticked)}
+
+
 def fill(conn: Connection, today: date) -> None:
+    add_missing_teammates(conn)
     org_ids, contact_ids, all_contacts = _add_people(conn, today)
 
     deal_ids: dict[str, int] = {}
@@ -525,7 +534,6 @@ def fill(conn: Connection, today: date) -> None:
         )
         number += 1
 
-    for row in rows:
-        row["created_at"] = row["occurred_at"]
-        row["updated_at"] = row["occurred_at"]
+    for number, row in enumerate(rows):
+        row.update(_activity_who(row, number, today))
     conn.execute(insert(activities), rows)

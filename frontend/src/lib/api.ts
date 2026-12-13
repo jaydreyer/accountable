@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 
-import { accessToken, CANT_REACH_SIGN_IN, sessionGeneration, SessionUnavailable, signOut } from "./session";
+import { SESSION_ENDED, currentSession, currentToken, endSession, isSharedApp } from "./session";
 
-export type ApiErrorKind = "fields" | "missing" | "connection" | "server";
+export type ApiErrorKind = "fields" | "missing" | "connection" | "server" | "signed-out";
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
@@ -16,8 +16,10 @@ export class ApiError extends Error {
   }
 }
 
-export const CONNECTION_MESSAGE =
-  "Can't reach Accountable. Check your internet connection, and that it's still running.";
+/** The shared app is reached over the internet, and the local copy runs on this computer (N5). */
+export const CONNECTION_MESSAGE = isSharedApp
+  ? "Can't reach Accountable. Check your internet connection."
+  : "Can't reach Accountable. Check that it's still running.";
 
 let connectionLost = false;
 const listeners = new Set<() => void>();
@@ -58,78 +60,100 @@ type Options = {
   signal?: AbortSignal;
 };
 
-/** What the backend sends with an error. */
-type ErrorBody = { detail?: string; fields?: Record<string, string> };
+/** What the backend says about an error, as far as the reply can be read. */
+type ErrorReply = { detail?: string; fields?: Record<string, string> };
 
-async function readErrorBody(reply: Response): Promise<ErrorBody | null> {
-  try {
-    return (await reply.json()) as ErrorBody | null;
-  } catch {
-    return null;
-  }
-}
-
-function connectionError() {
+function loseConnection(): never {
   setConnectionLost(true);
-  return new ApiError("connection", CONNECTION_MESSAGE);
+  throw new ApiError("connection", CONNECTION_MESSAGE);
 }
 
-async function tokenNow(): Promise<string | null> {
-  try {
-    return await accessToken();
-  } catch (error) {
-    // The session is still kept, so this is a failure to try again, not a sign-out.
-    if (error instanceof SessionUnavailable) throw new ApiError("server", CANT_REACH_SIGN_IN);
-    throw error;
-  }
+function headersFor(token: string | null, body: unknown): Record<string, string> {
+  return {
+    ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
+    ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+  };
 }
 
 async function send(path: string, { method = "GET", body, signal }: Options): Promise<Response> {
-  const token = await tokenNow();
-  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const token = await currentToken();
   try {
     return await fetch(`/api${path}`, {
       method,
       signal,
-      headers,
+      headers: headersFor(token, body),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw connectionError();
+    loseConnection();
   }
 }
 
-async function errorFromReply(reply: Response): Promise<ApiError> {
-  const data = await readErrorBody(reply);
-  if (reply.status === 404) return new ApiError("missing", data?.detail ?? "That record no longer exists.");
-  if (reply.status === 422) return new ApiError("fields", data?.detail ?? "Check the form.", data?.fields ?? {});
-  return new ApiError("server", data?.detail ?? "Something went wrong.");
+// The backend answers every error in JSON. A non-JSON 5xx comes from the dev
+// server, which is still up but can't reach the backend behind it.
+function isFromDevServer(reply: Response) {
+  const isJson = reply.headers.get("content-type")?.includes("application/json") ?? false;
+  return reply.status >= 500 && !isJson;
 }
 
-/** Thrown for a reply to a session that has since signed out, so nothing it holds reaches the next one. */
-export const SIGNED_OUT_MESSAGE = "Signed out before the reply came.";
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function fieldMessages(value: unknown): Record<string, string> | undefined {
+  if (!isObject(value)) return undefined;
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
+}
+
+async function readErrorReply(reply: Response): Promise<ErrorReply> {
+  const data: unknown = await reply.json().catch(() => null);
+  if (!isObject(data)) return {};
+  return { detail: typeof data.detail === "string" ? data.detail : undefined, fields: fieldMessages(data.fields) };
+}
+
+function errorFor(status: number, { detail, fields }: ErrorReply) {
+  if (status === 401) return new ApiError("signed-out", detail ?? SESSION_ENDED);
+  if (status === 404) return new ApiError("missing", detail ?? "That record no longer exists.");
+  if (status === 422) return new ApiError("fields", detail ?? "Check the form.", fields ?? {});
+  return new ApiError("server", detail ?? "Something went wrong.");
+}
+
+/** The backend's reply, once it has passed the checks every reply gets, or the error it gave. */
+async function receive(path: string, options: Options): Promise<Response> {
+  const sentIn = currentSession();
+  const reply = await send(path, options);
+  if (isFromDevServer(reply)) loseConnection();
+  setConnectionLost(false);
+  // Someone may have signed out and in again while the request was on its way (U6).
+  if (reply.status === 401 && currentSession() === sentIn) endSession(SESSION_ENDED);
+  if (!reply.ok) throw errorFor(reply.status, await readErrorReply(reply));
+  return reply;
+}
 
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
-  const sentIn = sessionGeneration();
-  const reply = await send(path, options);
-  if (sessionGeneration() !== sentIn) throw new ApiError("server", SIGNED_OUT_MESSAGE);
+  const reply = await receive(path, options);
+  return (reply.status === 204 ? undefined : await reply.json()) as T;
+}
 
-  // The backend answers every error in JSON. A non-JSON 5xx comes from the dev
-  // server, which is still up but can't reach the backend behind it.
-  const isJson = reply.headers.get("content-type")?.includes("application/json") ?? false;
-  if (reply.status >= 500 && !isJson) throw connectionError();
-  setConnectionLost(false);
+/**
+ * A file the backend sends, such as the logo or a PDF. A plain link or an image's address
+ * can't fetch it, because the token goes in a header, never a cookie. Its errors are api()'s.
+ */
+export async function fetchFile(path: string): Promise<Blob> {
+  const reply = await receive(path, {});
+  return reply.blob();
+}
 
-  // The session has ended, so this browser signs out and shows the sign-in screen.
-  // A reply to an earlier session was turned away above, so it can't sign out this one.
-  if (reply.status === 401) {
-    await signOut();
-    throw new ApiError("server", "Sign in first.");
-  }
-  if (!reply.ok) throw await errorFromReply(reply);
-  const result = (reply.status === 204 ? undefined : await reply.json()) as T;
-  if (sessionGeneration() !== sentIn) throw new ApiError("server", SIGNED_OUT_MESSAGE);
-  return result;
+/** Saves a file the backend makes, such as a PDF, under this name. */
+export async function download(path: string, filename: string): Promise<void> {
+  const address = URL.createObjectURL(await fetchFile(path));
+  const link = document.createElement("a");
+  link.href = address;
+  link.download = filename;
+  link.click();
+  // Let go of the file once the click has handed it to the browser.
+  setTimeout(() => URL.revokeObjectURL(address));
 }

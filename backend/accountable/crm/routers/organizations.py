@@ -1,134 +1,176 @@
-from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import BigInteger, cast, delete, func, insert, select, update
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import (
+    BigInteger,
+    Date,
+    Subquery,
+    Text,
+    cast,
+    delete,
+    func,
+    insert,
+    literal,
+    null,
+    select,
+    true,
+    union_all,
+    update,
+)
 
-from accountable import db, users
+from accountable import api, db, holds, who
+from accountable.auth import CurrentUser
 from accountable.crm import rules, schemas, timeline
 from accountable.crm.tables import contacts, deals, organizations
 
 router = APIRouter(prefix="/organizations")
 
-_people = users.People(organizations)
-_with_people = select(organizations, *_people.columns()).select_from(_people.join(organizations))
+_with_names = who.with_names(select(organizations), organizations)
 
 
 def _get(conn, organization_id: int):
-    row = conn.execute(_with_people.where(organizations.c.id == organization_id)).one_or_none()
+    row = conn.execute(_with_names.where(organizations.c.id == organization_id)).one_or_none()
     if row is None:
         raise HTTPException(404, "Organization not found")
     return row
 
 
+def _linked(organization_id: int) -> Subquery:
+    """Its contacts and its deals as one list, each kind in its own order, so the page takes one query.
+
+    A union lines its columns up by place, so both kinds name every column, with nothing in the other kind's.
+    """
+    linked_contacts = select(
+        literal("contact").label("kind"),
+        func.row_number().over(order_by=(contacts.c.name, contacts.c.id)).label("place"),
+        contacts.c.id,
+        contacts.c.name,
+        contacts.c.job_title,
+        contacts.c.status,
+        cast(null(), Text).label("stage"),
+        cast(null(), BigInteger).label("value"),
+        cast(null(), Date).label("close_date"),
+    ).where(contacts.c.organization_id == organization_id)
+    linked_deals = select(
+        literal("deal").label("kind"),
+        func.row_number().over(order_by=(deals.c.close_date.desc(), deals.c.id.desc())).label("place"),
+        deals.c.id,
+        deals.c.name,
+        cast(null(), Text).label("job_title"),
+        cast(null(), Text).label("status"),
+        deals.c.stage,
+        deals.c.value,
+        deals.c.close_date,
+    ).where(deals.c.organization_id == organization_id)
+    return union_all(linked_contacts, linked_deals).subquery()
+
+
+def _linked_contact(row) -> schemas.LinkedContact:
+    return schemas.LinkedContact(
+        id=row.linked_id, name=row.linked_name, job_title=row.linked_job_title, status=row.linked_status
+    )
+
+
+def _linked_deal(row) -> schemas.LinkedDeal:
+    return schemas.LinkedDeal(
+        id=row.linked_id,
+        name=row.linked_name,
+        stage=row.linked_stage,
+        value=row.linked_value,
+        close_date=row.linked_close_date,
+    )
+
+
 def _detail(conn, organization_id: int) -> schemas.OrganizationDetail:
-    row = _get(conn, organization_id)
-    linked_contacts = conn.execute(
-        select(contacts.c.id, contacts.c.name, contacts.c.job_title, contacts.c.status)
-        .where(contacts.c.organization_id == organization_id)
-        .order_by(contacts.c.name)
+    linked = _linked(organization_id)
+    rows = conn.execute(
+        _with_names.add_columns(*(column.label(f"linked_{column.name}") for column in linked.c))
+        .outerjoin(linked, true())
+        .where(organizations.c.id == organization_id)
+        .order_by(linked.c.kind, linked.c.place)
     ).all()
-    linked_deals = conn.execute(
-        select(deals.c.id, deals.c.name, deals.c.stage, deals.c.value, deals.c.close_date)
-        .where(deals.c.organization_id == organization_id)
-        .order_by(deals.c.close_date.desc())
-    ).all()
-    return schemas.OrganizationDetail.model_validate(
-        {
-            **row._mapping,
-            **users.names(row._mapping),
-            "contacts": [item._mapping for item in linked_contacts],
-            "deals": [item._mapping for item in linked_deals],
-        }
+    if not rows:
+        raise HTTPException(404, "Organization not found")
+    return schemas.OrganizationDetail(
+        **{**rows[0]._mapping, **who.authorship(rows[0])},
+        contacts=[_linked_contact(row) for row in rows if row.linked_kind == "contact"],
+        deals=[_linked_deal(row) for row in rows if row.linked_kind == "deal"],
+    )
+
+
+def _rows():
+    """Every organization with its figures, in one query."""
+    contact_counts = (
+        select(contacts.c.organization_id, func.count().label("count")).group_by(contacts.c.organization_id).subquery()
+    )
+    open_deals = (
+        select(deals.c.organization_id, func.count().label("count"), func.sum(deals.c.value).label("value"))
+        .where(deals.c.stage.in_(rules.OPEN_STAGES))
+        .group_by(deals.c.organization_id)
+        .subquery()
+    )
+    last = timeline.organization_last()
+    return (
+        select(
+            organizations,
+            func.coalesce(contact_counts.c.count, 0).label("contact_count"),
+            func.coalesce(open_deals.c.count, 0).label("open_deal_count"),
+            func.coalesce(open_deals.c.value, 0).label("open_value"),
+            last.c.at.label("last_activity"),
+        )
+        .outerjoin(contact_counts, contact_counts.c.organization_id == organizations.c.id)
+        .outerjoin(open_deals, open_deals.c.organization_id == organizations.c.id)
+        .outerjoin(last, last.c.organization_id == organizations.c.id)
+        .order_by(organizations.c.name, organizations.c.id)
     )
 
 
 @router.get("")
 def list_organizations() -> list[schemas.OrganizationRow]:
     with db.reading() as conn:
-        last = timeline.last_by_organization(conn)
-        contact_counts = dict(
-            conn.execute(select(contacts.c.organization_id, func.count()).group_by(contacts.c.organization_id)).all()
-        )
-        open_deals = {
-            row.organization_id: row
-            for row in conn.execute(
-                select(
-                    deals.c.organization_id,
-                    func.count().label("count"),
-                    # Postgres sums a BIGINT as a decimal number.
-                    cast(func.sum(deals.c.value), BigInteger).label("value"),
-                )
-                .where(deals.c.stage.in_(rules.OPEN_STAGES))
-                .group_by(deals.c.organization_id)
-            )
-        }
-        rows = conn.execute(_with_people.order_by(organizations.c.name)).all()
-
-    result: list[schemas.OrganizationRow] = []
-    for row in rows:
-        open_row = open_deals.get(row.id)
-        result.append(
-            schemas.OrganizationRow.model_validate(
-                {
-                    **row._mapping,
-                    **users.names(row._mapping),
-                    "contact_count": contact_counts.get(row.id, 0),
-                    "open_deal_count": open_row.count if open_row else 0,
-                    "open_value": open_row.value if open_row else 0,
-                    "last_activity": last.get(row.id),
-                }
-            )
-        )
-    return result
+        rows = conn.execute(_rows()).all()
+    return [schemas.OrganizationRow(**row._mapping) for row in rows]
 
 
 @router.post("", status_code=201)
-def add_organization(body: schemas.OrganizationCreate, person: users.SignedIn) -> schemas.OrganizationDetail:
+def add_organization(body: schemas.OrganizationCreate, user: CurrentUser, now: api.Now) -> schemas.OrganizationDetail:
     with db.writing() as conn:
         new_id = conn.execute(
-            insert(organizations)
-            .values(**body.model_dump(), created_by=person.id, updated_by=person.id)
-            .returning(organizations.c.id)
+            insert(organizations).values(**body.model_dump(), **who.added(user, now)).returning(organizations.c.id)
         ).scalar_one()
         return _detail(conn, new_id)
 
 
 @router.get("/{organization_id}")
-def get_organization(organization_id: schemas.PathId) -> schemas.OrganizationDetail:
+def get_organization(organization_id: api.PathId) -> schemas.OrganizationDetail:
     with db.reading() as conn:
         return _detail(conn, organization_id)
 
 
 @router.patch("/{organization_id}")
 def edit_organization(
-    organization_id: schemas.PathId, body: schemas.OrganizationUpdate, person: users.SignedIn
+    organization_id: api.PathId, body: schemas.OrganizationUpdate, user: CurrentUser, now: api.Now
 ) -> schemas.OrganizationDetail:
     fields = body.model_dump(exclude_unset=True)
     with db.writing() as conn:
-        _get(conn, organization_id)
-        if fields:
+        altered = who.alterations(fields, _get(conn, organization_id))
+        if altered:
             conn.execute(
                 update(organizations)
                 .where(organizations.c.id == organization_id)
-                .values(**fields, updated_by=person.id)
+                .values(**altered, **who.changed(user, now))
             )
         return _detail(conn, organization_id)
 
 
 @router.delete("/{organization_id}", status_code=204)
-def delete_organization(organization_id: schemas.PathId, person: users.SignedIn) -> None:
+def delete_organization(organization_id: api.PathId, holders: holds.Holds) -> None:
     with db.writing() as conn:
         _get(conn, organization_id)
-        # Blanking the links changes these records, so it records who did it and when (U11).
-        for linked in (contacts, deals):
-            conn.execute(
-                update(linked)
-                .where(linked.c.organization_id == organization_id)
-                .values(organization_id=None, updated_by=person.id)
-            )
+        holds.refuse_if_held(conn, holders, organizations, organization_id, "organization")
         conn.execute(delete(organizations).where(organizations.c.id == organization_id))
 
 
 @router.get("/{organization_id}/delete-impact")
-def organization_impact(organization_id: schemas.PathId) -> schemas.OrganizationImpact:
+def organization_impact(organization_id: api.PathId, holders: holds.Holds) -> schemas.OrganizationImpact:
     with db.reading() as conn:
         _get(conn, organization_id)
         return schemas.OrganizationImpact(
@@ -138,15 +180,18 @@ def organization_impact(organization_id: schemas.PathId) -> schemas.Organization
             deals=conn.execute(
                 select(func.count()).select_from(deals).where(deals.c.organization_id == organization_id)
             ).scalar_one(),
+            held_by=holds.holding(conn, holders, organizations, organization_id),
         )
 
 
 @router.get("/{organization_id}/timeline")
 def organization_timeline(
-    organization_id: schemas.PathId,
-    limit: int = Query(timeline.DEFAULT_LIMIT, ge=1, le=500),
-    offset: int = Query(0, ge=0, le=schemas.MAX_ID),
+    organization_id: api.PathId,
+    limit: api.PageLimit = timeline.DEFAULT_LIMIT,
+    offset: api.PageOffset = 0,
 ) -> schemas.Timeline:
     with db.reading() as conn:
-        _get(conn, organization_id)
-        return schemas.Timeline.model_validate(timeline.for_organization(conn, organization_id, limit, offset))
+        page = timeline.for_organization(conn, organization_id, limit, offset)
+    if page is None:
+        raise HTTPException(404, "Organization not found")
+    return page

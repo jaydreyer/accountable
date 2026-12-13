@@ -4,13 +4,14 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { ROOT, runSync, start, testSignInEnv } from "./setup.mjs";
+import { ROOT, isReady, localEnv, runSync, start } from "./setup.mjs";
 import { READY, stackFor } from "./test-plan.mjs";
 
 const WAIT_MS = 60_000;
 
 const vite = path.join(ROOT, "node_modules", "vite", "bin", "vite.js");
 const workers = Number(process.env.ACCOUNTABLE_TEST_WORKERS);
+const slot = Number(process.env.ACCOUNTABLE_TEST_SLOT);
 const servers = [];
 
 function stopEverything(message) {
@@ -25,19 +26,36 @@ if (runSync(process.execPath, [vite, "optimize", "frontend", "--logLevel", "warn
 }
 
 for (let index = 0; index < workers; index += 1) {
-  const stack = stackFor(index, process.env.ACCOUNTABLE_DB);
+  const stack = stackFor({ slot, worker: index, database: process.env.ACCOUNTABLE_DB });
   mkdirSync(path.dirname(stack.database), { recursive: true });
   const env = {
-    ...testSignInEnv(process.env, stack.apiPort),
+    ...localEnv(),
     ACCOUNTABLE_DB: stack.database,
     ACCOUNTABLE_WEB_PORT: String(stack.webPort),
     ACCOUNTABLE_API_PORT: String(stack.apiPort),
+    // The Copilot is set up, and asks the worker's own stand-in for OpenRouter, which e2e/fixtures.ts starts.
+    OPENROUTER_API_KEY: "test-key",
+    OPENROUTER_BASE_URL: `http://127.0.0.1:${stack.openRouterPort}/api/v1`,
   };
   const apiPort = String(stack.apiPort);
-  const backend = ["run", "--no-sync", "uvicorn", "accountable.main:app", "--host", "127.0.0.1", "--port", apiPort, "--log-level", "warning"];
+  const backend = [
+    "run",
+    "--no-sync",
+    "uvicorn",
+    "accountable.main:app",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    apiPort,
+    "--log-level",
+    "warning",
+  ];
   servers.push(
-    { url: `http://127.0.0.1:${apiPort}/test-auth/auth/v1/.well-known/jwks.json`, child: start("uv", backend, { env }) },
-    { url: `http://127.0.0.1:${stack.webPort}/`, child: start(process.execPath, [vite, "frontend", "--logLevel", "warn"], { env }) },
+    { url: `http://127.0.0.1:${apiPort}/api/meta`, child: start("uv", backend, { env }) },
+    {
+      url: `http://127.0.0.1:${stack.webPort}/`,
+      child: start(process.execPath, [vite, "frontend", "--logLevel", "warn"], { env }),
+    },
   );
 }
 
@@ -47,7 +65,7 @@ for (const { child, url } of servers) {
 
 async function isUp(url) {
   try {
-    return (await fetch(url)).ok;
+    return isReady(await fetch(url));
   } catch {
     return false;
   }

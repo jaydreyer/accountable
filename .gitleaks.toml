@@ -1,8 +1,8 @@
-# gitleaks's own rules, plus one exception: .env holds local secrets on purpose and
-# is git-ignored, so it never reaches the repo.
+# gitleaks' own rules, plus the one place a key is allowed: .env is gitignored,
+# and it's where this computer's own keys belong.
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "The git-ignored .env file"
+description = "The local .env file, which git ignores"
 paths = ['''(^|/)\.env$''']

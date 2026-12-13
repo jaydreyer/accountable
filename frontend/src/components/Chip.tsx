@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
 
 const TONES = {
-  seaGreen: "bg-sea-green text-on-bright",
-  marigold: "bg-marigold text-on-bright",
-  coral: "bg-coral text-on-bright",
-  info: "bg-chip-info text-on-strong",
-  won: "bg-won text-on-won",
-  alert: "bg-chip-alert text-on-strong",
+  seaGreen: "bg-sea-green text-midnight",
+  marigold: "bg-marigold text-midnight",
+  coral: "bg-coral text-midnight",
+  info: "bg-chip-info text-white",
+  won: "bg-ink text-on-won",
+  alert: "bg-chip-alert text-white",
   quiet: "bg-page text-muted",
+  // The quiet chip where it sits on the page rather than a panel, such as beside a quote's number.
+  quietOnPage: "bg-panel text-muted",
+  archived: "bg-archived text-ink",
 };
 
 export type ChipTone = keyof typeof TONES;

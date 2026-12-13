@@ -1,11 +1,10 @@
 from datetime import date, datetime, timedelta
 
 import pytest
-from conftest import NOW
-from sqlalchemy import insert
-
 from accountable import db
 from accountable.crm.tables import activities
+from conftest import NOW
+from sqlalchemy import insert
 
 
 def entries(api, path: str) -> list[dict]:
@@ -171,7 +170,7 @@ def test_all_times_carry_a_z(api, make):
 
     for entry in entries(api, f"/api/deals/{deal}"):
         assert entry["at"].endswith("Z")
-        assert datetime.fromisoformat(entry["at"].replace("Z", "+00:00")).utcoffset() == timedelta(0)
+        assert datetime.fromisoformat(entry["at"]).utcoffset() == timedelta(0)
 
 
 @pytest.mark.parametrize("kind", ["deals", "contacts", "organizations"])
@@ -199,14 +198,26 @@ def test_a_timeline_can_be_read_to_the_end_however_long_it_is(api, make, kind):
     assert len(set(seen)) == 620
 
 
-def test_activity_entries_say_who_added_them_and_stage_changes_dont(api, make):
-    deal = make.deal()
-    make.activity(deal_id=deal, description="Sample note", occurred_at=NOW - timedelta(days=2))
-    api.post(
-        "/api/activities", json={"deal_id": deal, "description": "Called them", "occurred_at": "2026-10-30T12:00:00Z"}
-    )
+def signed_in(api) -> dict:
+    me = api.get("/api/me").json()
+    return {"id": me["id"], "name": me["name"]}
+
+
+def test_every_entry_on_all_three_timelines_says_who_added_it(api, make):
+    organization = make.organization()
+    contact = make.contact(organization_id=organization)
+    deal = make.deal(organization_id=organization, main_contact_id=contact)
+    api.post("/api/activities", json={"description": "On the contact", "contact_id": contact})
+    api.post("/api/activities", json={"description": "On the deal", "deal_id": deal})
     api.post(f"/api/deals/{deal}/move", json={"stage": "qualified"})
 
-    found = {entry["description"]: entry["added_by_name"] for entry in entries(api, f"/api/deals/{deal}")}
+    for path in (f"/api/deals/{deal}", f"/api/contacts/{contact}", f"/api/organizations/{organization}"):
+        found = entries(api, path)
+        assert {entry["kind"] for entry in found} == {"activity", "stage_change"}, path
+        assert all(entry["created_by"] == signed_in(api) for entry in found), path
 
-    assert found == {"Moved from New to Qualified": None, "Called them": "Alex Rivera", "Sample note": None}
+
+def test_an_entry_with_nobody_recorded_says_so(api, make):
+    deal = make.deal()
+    make.activity(deal_id=deal)
+    assert entries(api, f"/api/deals/{deal}")[0]["created_by"] is None

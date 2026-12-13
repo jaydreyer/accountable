@@ -1,33 +1,32 @@
-import { toast } from "sonner";
-
 import { ConfirmDelete } from "../../components/ConfirmDelete";
 import { money } from "../../lib/money";
-import { plural } from "../../lib/words";
-import {
-  useDeleteActivity,
-  useDeleteImpact,
-  useDeleteRecord,
-  type ContactImpact,
-  type DealImpact,
-  type OrganizationImpact,
-} from "../queries";
+import { useNotify } from "../../lib/notify";
+import { useDeleteImpact, useDeleteRecord, type Holding } from "../../lib/records";
+import { listed, plural } from "../../lib/words";
+import { useDeleteActivity, type ContactImpact, type DealImpact, type OrganizationImpact } from "../queries";
 
 const FINAL = "This can't be undone.";
 
 type Props = { id: number; name: string; onClose: () => void; onDeleted?: () => void };
 
+/** What another area has that holds the record, as the backend says it when it refuses (D4). */
+function heldMessage(kind: string, heldBy: Holding[]) {
+  return `This ${kind} has ${listed(heldBy.map((held) => plural(held.count, held.noun)))}, so it can't be deleted.`;
+}
+
 function useRemove(kind: "organizations" | "contacts" | "deals", word: string, { id, onClose, onDeleted }: Props) {
   const remove = useDeleteRecord(kind, id);
+  const notify = useNotify();
   return {
     pending: remove.isPending,
     confirm: async () => {
       try {
         await remove.mutateAsync();
-        toast.success(`${word} deleted.`);
+        notify.success(`${word} deleted.`);
         onClose();
         onDeleted?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Something went wrong.");
+        notify.error(error instanceof Error ? error.message : "Something went wrong.");
       }
     },
   };
@@ -36,14 +35,18 @@ function useRemove(kind: "organizations" | "contacts" | "deals", word: string, {
 export function DeleteOrganization(props: Props) {
   const impact = useDeleteImpact<OrganizationImpact>("organizations", props.id);
   const { pending, confirm } = useRemove("organizations", "Organization", props);
+  const held = impact.data !== undefined && impact.data.held_by.length > 0;
   const message =
     impact.data &&
-    `Its ${plural(impact.data.contacts, "contact")} and ${plural(impact.data.deals, "deal")} will stay, with no organization. ${FINAL}`;
+    (held
+      ? heldMessage("organization", impact.data.held_by)
+      : `Its ${plural(impact.data.contacts, "contact")} and ${plural(impact.data.deals, "deal")} will stay, with no organization. ${FINAL}`);
   return (
     <ConfirmDelete
-      title={`Delete ${props.name}?`}
+      title={held ? `${props.name} can't be deleted` : `Delete ${props.name}?`}
       message={message ?? null}
       checkFailed={impact.isError}
+      refused={held}
       confirmLabel="Delete organization"
       pending={pending}
       onConfirm={confirm}
@@ -74,15 +77,19 @@ export function DeleteContact(props: Props) {
 export function DeleteDeal(props: Props) {
   const impact = useDeleteImpact<DealImpact>("deals", props.id);
   const { pending, confirm } = useRemove("deals", "Deal", props);
+  const held = impact.data !== undefined && impact.data.held_by.length > 0;
   const won = impact.data?.won ? ` Its revenue of ${money(impact.data.value)} will leave the dashboard.` : "";
   const message =
     impact.data &&
-    `Its ${plural(impact.data.activities, "activity")} and ${plural(impact.data.stage_changes, "stage-change entry")} will be deleted.${won} ${FINAL}`;
+    (held
+      ? heldMessage("deal", impact.data.held_by)
+      : `Its ${plural(impact.data.activities, "activity")} and ${plural(impact.data.stage_changes, "stage-change entry")} will be deleted.${won} ${FINAL}`);
   return (
     <ConfirmDelete
-      title={`Delete ${props.name}?`}
+      title={held ? `${props.name} can't be deleted` : `Delete ${props.name}?`}
       message={message ?? null}
       checkFailed={impact.isError}
+      refused={held}
       confirmLabel="Delete deal"
       pending={pending}
       onConfirm={confirm}
@@ -93,6 +100,7 @@ export function DeleteDeal(props: Props) {
 
 export function DeleteActivity({ id, description, onClose }: { id: number; description: string; onClose: () => void }) {
   const remove = useDeleteActivity();
+  const notify = useNotify();
   return (
     <ConfirmDelete
       title={`Delete "${description}"?`}
@@ -102,10 +110,10 @@ export function DeleteActivity({ id, description, onClose }: { id: number; descr
       onConfirm={async () => {
         try {
           await remove.mutateAsync(id);
-          toast.success("Activity deleted.");
+          notify.success("Activity deleted.");
           onClose();
         } catch (error) {
-          toast.error(error instanceof Error ? error.message : "Something went wrong.");
+          notify.error(error instanceof Error ? error.message : "Something went wrong.");
         }
       }}
       onClose={onClose}

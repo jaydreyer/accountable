@@ -1,24 +1,69 @@
-// First-run setup, shared by dev, test, seed and empty.
+// First-run setup and starting servers, shared by dev, start, test, seed and empty.
 // Node built-ins only: on the first run, no npm package is installed yet.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const MIN_NODE_MAJOR = 24;
-
-/** The three settings in .env that point Accountable at the team's Supabase project. */
-export const SUPABASE_SETTINGS = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"];
-/** Set for the tests, npm run dev:local and ui-check: sign in with the stand-in, never Supabase. */
-export const TEST_SIGN_IN = "ACCOUNTABLE_TEST_SIGN_IN";
 
 // npm writes package-lock.json and the hidden lockfile within a millisecond of
 // each other, so a straight "is it newer" check could reinstall for no reason,
 // and a needless install is what would break an offline start.
 export const LOCKFILE_MARGIN_MS = 2000;
+
+/** The shared app's settings. With all three, the backend runs as the shared app, against Supabase. */
+export const SHARED_SETTINGS = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"];
+
+/** The Copilot's settings (J16), which npm run dev and npm start read from the shell or .env. */
+export const COPILOT_SETTINGS = ["OPENROUTER_API_KEY", "OPENROUTER_MODEL"];
+
+/** Where the backend finds OpenRouter. Only the tests set it, to their stand-in or to a port nothing answers on. */
+export const OPENROUTER_ADDRESS = "OPENROUTER_BASE_URL";
+
+// The names the shared app's build reads, and uv's own way to load a settings file such as .env.
+// The Copilot's are added back only by the commands that should have them.
+const LEFT_OUT_LOCALLY = new Set([
+  ...SHARED_SETTINGS,
+  ...COPILOT_SETTINGS,
+  OPENROUTER_ADDRESS,
+  "VITE_SUPABASE_URL",
+  "VITE_SUPABASE_PUBLISHABLE_KEY",
+  "UV_ENV_FILE",
+]);
+
+/** The Copilot's settings, each from the shell where it's set there and from .env otherwise. A blank one is left out. */
+export function copilotSettings(shell, envFileText = "") {
+  const fromFile = parseEnv(envFileText);
+  const settings = {};
+  for (const name of COPILOT_SETTINGS) {
+    const value = [shell[name], fromFile[name]].find((candidate) => candidate?.trim());
+    if (value) settings[name] = value.trim();
+  }
+  return settings;
+}
+
+/** This project's .env, or nothing if there isn't one. */
+export function readEnvFileText() {
+  const envFile = path.join(ROOT, ".env");
+  return existsSync(envFile) ? readFileSync(envFile, "utf8") : "";
+}
+
+/**
+ * The Copilot's settings for npm run dev. A test that starts a copy sets OpenRouter's address
+ * to its stand-in, and then only the shell's settings count, so no test reads the real key from .env.
+ */
+export function devCopilotSettings(shell = process.env, readEnvFile = readEnvFileText) {
+  if (shell[OPENROUTER_ADDRESS]) {
+    const names = [...COPILOT_SETTINGS, OPENROUTER_ADDRESS];
+    return Object.fromEntries(names.filter((name) => shell[name] !== undefined).map((name) => [name, shell[name]]));
+  }
+  return copilotSettings(shell, readEnvFile());
+}
 
 const UV_HELP = "Install uv from https://docs.astral.sh/uv/getting-started/installation/ and try again.";
 const NODE_HELP = "Install the current LTS from https://nodejs.org and try again.";
@@ -49,48 +94,55 @@ export function afterFailedInstall(hasNodeModules) {
 }
 
 /**
- * Reads .env into the environment, with Node's own reader. A setting already in the
- * environment wins. The tests and npm run dev:local never read it, so whatever it
- * holds, they can't reach Supabase.
+ * The environment for every command but npm start: the shell's, without the shared app's
+ * settings, so nothing the local commands start can reach Supabase, whatever the shell has.
  */
-export function loadEnv(file = path.join(ROOT, ".env")) {
-  if (process.env[TEST_SIGN_IN] || !existsSync(file)) return false;
-  process.loadEnvFile(file);
-  return true;
+export function localEnv(env = process.env) {
+  // Windows ignores case in these names, so database_url there is the same setting.
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !LEFT_OUT_LOCALLY.has(name.toUpperCase())));
 }
 
-/** A copy of the environment with the Supabase settings taken out, for anything that must not reach it. */
-export function withoutSupabase(env) {
-  const copy = { ...env };
-  for (const name of SUPABASE_SETTINGS) delete copy[name];
-  return copy;
+// The API refuses anyone not signed in, /api/meta included, and its JSON refusal
+// shows it's up just as well as a page does.
+export function isReady(reply) {
+  if (reply.ok) return true;
+  return reply.status === 401 && (reply.headers.get("content-type") ?? "").startsWith("application/json");
 }
 
-/** The Supabase settings that are missing or blank. */
-export function missingSettings(env) {
-  return SUPABASE_SETTINGS.filter((name) => !String(env[name] ?? "").trim());
+function portIsFreeOn(port, host) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", (error) => resolve(error.code !== "EADDRINUSE"));
+    server.listen(port, host, () => server.close(() => resolve(true)));
+  });
 }
 
-export function missingSettingsMessage(missing) {
-  const names = missing.join(", ");
-  return (
-    `.env is missing ${names}. Accountable needs all three to reach the team's data on Supabase. ` +
-    "docs/STATUS.md says where to find them. To try Accountable on this computer instead, run npm run dev:local."
-  );
+// "localhost" can reach either address, so another app on ::1 would take the
+// browser's requests even though 127.0.0.1 looks free.
+export async function portIsFree(port) {
+  return (await portIsFreeOn(port, "127.0.0.1")) && (await portIsFreeOn(port, "::1"));
 }
 
-/**
- * The environment for the stand-in sign-in. The backend checks tokens against the
- * stand-in on its own port. Vite sees the test sign-in is on and points the browser
- * at /test-auth on whatever address it was opened at, which it passes to the backend.
- */
-export function testSignInEnv(env, apiPort) {
-  return {
-    ...withoutSupabase(env),
-    [TEST_SIGN_IN]: "1",
-    SUPABASE_URL: `http://127.0.0.1:${apiPort}/test-auth`,
-    SUPABASE_PUBLISHABLE_KEY: "test-sign-in",
-  };
+export async function stopIfTaken(port) {
+  if (!(await portIsFree(port))) stop(`Port ${port} is in use. Is Accountable already running?`);
+}
+
+async function answers(url) {
+  try {
+    return isReady(await fetch(url, { signal: AbortSignal.timeout(1000) }));
+  } catch {
+    return false;
+  }
+}
+
+/** Waits for every address to answer, for as long as isRunning says the servers are still going. */
+export async function waitUntilReady(urls, isRunning, timeoutMs = Infinity) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && isRunning()) {
+    if ((await Promise.all(urls.map(answers))).every(Boolean)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return false;
 }
 
 // Windows can't run npm.cmd directly with spawn, so every process starts here.
@@ -109,27 +161,11 @@ export function runSync(name, args, options = {}) {
   return spawnSync(command, commandArgs, { cwd: ROOT, stdio: "inherit", ...options });
 }
 
-// "localhost" can reach either address, so another app on ::1 would take the
-// browser's requests even though 127.0.0.1 looks free.
-function portIsFree(port, host) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once("error", (error) => resolve(error.code !== "EADDRINUSE"));
-    server.listen(port, host, () => server.close(() => resolve(true)));
-  });
-}
-
-/** Stops with a plain message if another app holds the port, so the start never ends in a server's own error. */
-export async function stopIfTaken(port) {
-  const free = (await portIsFree(port, "127.0.0.1")) && (await portIsFree(port, "::1"));
-  if (!free) stop(`Port ${port} is in use. Is Accountable already running?`);
-}
-
 function timeOf(file) {
   return existsSync(file) ? statSync(file).mtimeMs : null;
 }
 
-function stop(message) {
+export function stop(message) {
   console.error(message);
   process.exit(1);
 }

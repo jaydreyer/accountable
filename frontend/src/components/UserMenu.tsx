@@ -1,64 +1,95 @@
-import { Check } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Monitor, Moon, Sun, UserRound, type LucideIcon } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
+import { useId, useState } from "react";
+import { useNavigate } from "react-router";
 
-import type { Theme } from "../lib/mode";
+import { api } from "../lib/api";
+import { signOut } from "../lib/session";
+import { THEMES, savedTheme, setTheme, type Theme } from "../lib/theme";
 
-export type Person = { name: string; email: string; initials: string };
+/** The signed-in person, from GET /me. The name already falls back to the email (U8). */
+type Me = { id: string; name: string; email: string; initials: string };
 
-type Props = {
-  /** Blank until GET /api/me answers. */
-  person: Person | undefined;
-  theme: Theme;
-  onThemeChange: (theme: Theme) => void;
-  onSignOut: () => void;
+const THEME_CHOICES: Record<Theme, { label: string; Icon: LucideIcon }> = {
+  light: { label: "Light", Icon: Sun },
+  dark: { label: "Dark", Icon: Moon },
+  system: { label: "System", Icon: Monitor },
 };
 
-const THEME_NAMES: [Theme, string][] = [
-  ["light", "Light"],
-  ["dark", "Dark"],
-  ["system", "System"],
-];
+const ITEM = "flex h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 outline-none data-highlighted:bg-page";
 
-const ITEM =
-  "flex cursor-pointer items-center justify-between gap-6 rounded-md px-2.5 py-1.5 outline-none data-[highlighted]:bg-hover";
+function isTheme(value: string): value is Theme {
+  return (THEMES as string[]).includes(value);
+}
 
-/** The round button with the person's initials, and its menu: who they are, the theme and Sign out (U14, U15). */
-export function UserMenu({ person, theme, onThemeChange, onSignOut }: Props) {
+/** The initials button at the end of the top bar, and its menu: who's signed in, the theme, Company settings and Sign out (N7). */
+export function UserMenu() {
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me") });
+  const [theme, setShownTheme] = useState(savedTheme);
+  const navigate = useNavigate();
+  const themeLabel = useId();
+
+  function chooseTheme(value: string) {
+    if (!isTheme(value)) return;
+    setTheme(value);
+    setShownTheme(value);
+  }
+
+  function signOutHere() {
+    // The router outlives the session, so it moves too, or signing in again would reopen this page (U5).
+    void navigate("/");
+    void signOut();
+  }
+
+  const person = me.data;
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        aria-label="Your account"
-        title={person?.name}
-        className="flex size-8 flex-none items-center justify-center rounded-full bg-avatar text-[13px] leading-[18px] font-semibold text-on-bright"
+        // Until the backend says who's signed in, or if it can't, the menu still holds the theme (L1).
+        aria-label={person ? `Menu for ${person.name}` : "Menu"}
+        className="inline-flex size-8 flex-none items-center justify-center rounded-full bg-marigold text-[13px] leading-[18px] font-semibold text-midnight"
       >
-        <span aria-hidden="true">{person?.initials}</span>
+        {person ? person.initials : <UserRound size={16} aria-hidden="true" />}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="end"
           sideOffset={6}
-          className="z-50 min-w-[240px] rounded-control bg-panel p-1.5 ring-1 ring-float-edge text-ink shadow-(--shadow-picker)"
+          className="z-50 w-60 rounded-card bg-raised p-1.5 shadow-(--shadow-popover)"
         >
-          <div className="px-2.5 py-1.5">
-            <div>{person?.name}</div>
-            <div className="num text-[13px] leading-[18px] text-muted">{person?.email}</div>
-          </div>
-          <DropdownMenu.Separator className="my-1 h-px bg-grid" />
-          <DropdownMenu.Label className="px-2.5 pt-1.5 pb-1 text-[13px] leading-[18px] font-semibold text-muted">
+          {person && (
+            <DropdownMenu.Label className="px-2.5 pt-1.5 pb-1">
+              <span className="block truncate font-semibold">{person.name}</span>
+              {person.email !== person.name && (
+                <span className="block truncate text-[13px] leading-[18px] text-muted">{person.email}</span>
+              )}
+            </DropdownMenu.Label>
+          )}
+          <DropdownMenu.Label
+            id={themeLabel}
+            className={`px-2.5 py-1 text-[13px] leading-[18px] font-semibold text-muted ${person ? "mt-2.5" : ""}`}
+          >
             Theme
           </DropdownMenu.Label>
-          <DropdownMenu.RadioGroup value={theme} onValueChange={(value) => onThemeChange(value as Theme)}>
-            {THEME_NAMES.map(([value, name]) => (
-              <DropdownMenu.RadioItem key={value} value={value} className={ITEM}>
-                {name}
-                <DropdownMenu.ItemIndicator>
-                  <Check size={15} aria-hidden="true" />
-                </DropdownMenu.ItemIndicator>
-              </DropdownMenu.RadioItem>
-            ))}
+          <DropdownMenu.RadioGroup aria-labelledby={themeLabel} value={theme} onValueChange={chooseTheme}>
+            {THEMES.map((choice) => {
+              const { label, Icon } = THEME_CHOICES[choice];
+              return (
+                <DropdownMenu.RadioItem key={choice} value={choice} className={ITEM}>
+                  <Icon size={16} aria-hidden="true" />
+                  {label}
+                  <DropdownMenu.ItemIndicator className="ml-auto inline-flex">
+                    <Check size={15} aria-hidden="true" />
+                  </DropdownMenu.ItemIndicator>
+                </DropdownMenu.RadioItem>
+              );
+            })}
           </DropdownMenu.RadioGroup>
-          <DropdownMenu.Separator className="my-1 h-px bg-grid" />
-          <DropdownMenu.Item onSelect={onSignOut} className={ITEM}>
+          <DropdownMenu.Item onSelect={() => void navigate("/settings")} className={`mt-2.5 ${ITEM}`}>
+            Company settings
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={signOutHere} className={ITEM}>
             Sign out
           </DropdownMenu.Item>
         </DropdownMenu.Content>

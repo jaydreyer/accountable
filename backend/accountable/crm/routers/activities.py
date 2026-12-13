@@ -1,64 +1,54 @@
-from datetime import datetime
-
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import delete, insert, select, update
 
-from accountable import db, users
+from accountable import api, db, who
+from accountable.auth import CurrentUser
 from accountable.crm import schemas
 from accountable.crm.tables import activities, contacts, deals
 
 router = APIRouter(prefix="/activities")
 
-_people = users.People(activities)
-_with_people = select(activities, *_people.columns()).select_from(_people.join(activities))
-
 
 def _get(conn, activity_id: int):
-    row = conn.execute(_with_people.where(activities.c.id == activity_id)).one_or_none()
+    row = conn.execute(select(activities).where(activities.c.id == activity_id)).one_or_none()
     if row is None:
         raise HTTPException(404, "Activity not found")
     return row
 
 
-def _reply(row) -> schemas.Activity:
-    return schemas.Activity.model_validate({**row._mapping, **users.names(row._mapping)})
-
-
 @router.post("", status_code=201)
-def add_activity(
-    body: schemas.ActivityCreate, person: users.SignedIn, now: datetime = Depends(db.utc_now)
-) -> schemas.Activity:
+def add_activity(body: schemas.ActivityCreate, user: CurrentUser, now: api.Now) -> schemas.Activity:
     values = body.model_dump()
     if (values["contact_id"] is None) == (values["deal_id"] is None):
-        raise schemas.FieldError({"contact_id": "Choose a contact or a deal, not both"})
+        raise api.FieldError({"contact_id": "Choose a contact or a deal, not both"})
     values["occurred_at"] = values["occurred_at"] or now
     with db.writing() as conn:
         for field, table in (("contact_id", contacts), ("deal_id", deals)):
             chosen = values[field]
             if chosen is not None and conn.scalar(select(table.c.id).where(table.c.id == chosen)) is None:
-                raise schemas.FieldError({field: "That record no longer exists"})
+                raise api.FieldError({field: "That record no longer exists"})
         new_id = conn.execute(
-            insert(activities).values(**values, created_by=person.id, updated_by=person.id).returning(activities.c.id)
+            insert(activities).values(**values, **who.added(user, now)).returning(activities.c.id)
         ).scalar_one()
-        return _reply(_get(conn, new_id))
+        return schemas.Activity(**_get(conn, new_id)._mapping)
 
 
 @router.patch("/{activity_id}")
 def edit_activity(
-    activity_id: schemas.PathId, body: schemas.ActivityUpdate, person: users.SignedIn
+    activity_id: api.PathId, body: schemas.ActivityUpdate, user: CurrentUser, now: api.Now
 ) -> schemas.Activity:
     fields = body.model_dump(exclude_unset=True)
     with db.writing() as conn:
-        _get(conn, activity_id)
-        if fields:
+        altered = who.alterations(fields, _get(conn, activity_id))
+        if altered:
             conn.execute(
-                update(activities).where(activities.c.id == activity_id).values(**fields, updated_by=person.id)
+                update(activities).where(activities.c.id == activity_id).values(**altered, **who.changed(user, now))
             )
-        return _reply(_get(conn, activity_id))
+        return schemas.Activity(**_get(conn, activity_id)._mapping)
 
 
 @router.delete("/{activity_id}", status_code=204)
-def delete_activity(activity_id: schemas.PathId) -> None:
+def delete_activity(activity_id: api.PathId) -> None:
     with db.writing() as conn:
         _get(conn, activity_id)
         conn.execute(delete(activities).where(activities.c.id == activity_id))

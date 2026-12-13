@@ -1,9 +1,9 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 
-import { META, mockApi, renderApp, user, SAMPLE } from "../../test-utils";
+import { META, holdSaves, mockApi, renderApp, user } from "../../test-utils";
 import type { ContactDetail, Deal, OrganizationDetail, TimelineEntry } from "../queries";
 import { EditActivity, LogActivity } from "./ActivityForm";
 import { ContactForm } from "./ContactForm";
@@ -16,7 +16,6 @@ const CONTACTS = [{ id: 11, name: "Sam Carter", organization_id: 1, organization
 const READS = { "GET /meta": META, "GET /organizations": ORGANIZATIONS, "GET /contacts": CONTACTS };
 
 const ORGANIZATION: OrganizationDetail = {
-  ...SAMPLE,
   id: 1,
   name: "Harbor & Pine",
   website: null,
@@ -24,9 +23,12 @@ const ORGANIZATION: OrganizationDetail = {
   notes: null,
   contacts: [],
   deals: [],
+  created_at: "2026-10-12T12:00:00Z",
+  created_by: null,
+  updated_at: "2026-10-12T12:00:00Z",
+  updated_by: null,
 };
 const CONTACT: ContactDetail = {
-  ...SAMPLE,
   id: 11,
   name: "Sam Carter",
   email: null,
@@ -36,9 +38,12 @@ const CONTACT: ContactDetail = {
   organization_name: "Harbor & Pine",
   status: "lead",
   deals: [],
+  created_at: "2026-10-12T12:00:00Z",
+  created_by: null,
+  updated_at: "2026-10-12T12:00:00Z",
+  updated_by: null,
 };
 const DEAL: Deal = {
-  ...SAMPLE,
   id: 5,
   name: "Annual support",
   organization_id: 1,
@@ -61,7 +66,7 @@ const ENTRY: TimelineEntry = {
   follow_up_date: "2026-11-20",
   follow_up_done: true,
   about: { kind: "deal", id: 5, name: "Annual support" },
-  added_by_name: null,
+  created_by: null,
 };
 
 type Case = {
@@ -110,23 +115,6 @@ const FORMS: Case[] = [
 
 function box(label: string) {
   return screen.getByLabelText(label) as HTMLInputElement;
-}
-
-/**
- * Keeps every save unanswered until released. The stand-in backend answers at once,
- * which would finish the first save before a second press could overlap it.
- */
-function holdSaves() {
-  let release = () => undefined as void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const answer = globalThis.fetch;
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-    if (init.method && init.method !== "GET") await held;
-    return answer(url, init);
-  });
-  return release;
 }
 
 async function retype(label: string, text: string) {
@@ -365,7 +353,7 @@ const DELETES: DeleteCase[] = [
     name: "organization",
     dialog: (onClose) => <DeleteOrganization id={1} name="Harbor & Pine" onClose={onClose} />,
     impact: "GET /organizations/1/delete-impact",
-    counts: { contacts: 1, deals: 2 },
+    counts: { contacts: 1, deals: 2, held_by: [] },
     confirm: "Delete organization",
     route: "DELETE /organizations/1",
   },
@@ -381,7 +369,7 @@ const DELETES: DeleteCase[] = [
     name: "deal",
     dialog: (onClose) => <DeleteDeal id={5} name="Annual support" onClose={onClose} />,
     impact: "GET /deals/5/delete-impact",
-    counts: { activities: 1, stage_changes: 2, won: false, value: 100 },
+    counts: { activities: 1, stage_changes: 2, won: false, value: 100, held_by: [] },
     confirm: "Delete deal",
     route: "DELETE /deals/5",
   },
@@ -446,3 +434,49 @@ describe.each(DELETES.filter((item) => item.impact))(
     });
   },
 );
+
+const HELD = [
+  {
+    name: "organization",
+    dialog: (onClose: () => void) => <DeleteOrganization id={1} name="Harbor & Pine" onClose={onClose} />,
+    impact: "GET /organizations/1/delete-impact",
+    counts: { contacts: 1, deals: 2, held_by: [{ noun: "bill", count: 3 }] },
+    title: "Harbor & Pine can't be deleted",
+    says: "This organization has 3 bills, so it can't be deleted.",
+    confirm: "Delete organization",
+  },
+  {
+    name: "deal",
+    dialog: (onClose: () => void) => <DeleteDeal id={5} name="Annual support" onClose={onClose} />,
+    impact: "GET /deals/5/delete-impact",
+    counts: {
+      activities: 1,
+      stage_changes: 2,
+      won: true,
+      value: 100,
+      held_by: [
+        { noun: "quote", count: 2 },
+        { noun: "invoice", count: 1 },
+      ],
+    },
+    title: "Annual support can't be deleted",
+    says: "This deal has 2 quotes and 1 invoice, so it can't be deleted.",
+    confirm: "Delete deal",
+  },
+];
+
+describe.each(HELD)("the $name delete dialog, when another area's records hold it", (held) => {
+  it("says what holds it and offers only Close", async () => {
+    const calls = mockApi({ [held.impact]: held.counts });
+    const onClose = vi.fn();
+    renderApp(held.dialog(onClose));
+    const dialog = within(await screen.findByRole("alertdialog", { name: held.title }));
+    expect(await dialog.findByText(held.says)).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: held.confirm })).toBeNull();
+
+    await user().click(dialog.getByRole("button", { name: "Close" }));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(calls.filter((call) => call.method === "DELETE")).toEqual([]);
+  });
+});

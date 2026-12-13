@@ -24,7 +24,7 @@ const VISIBLE = 50;
 export function RecordPicker({ id, label, noun, value, options, placeholder, invalid, onChange, onAdd }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const contentId = useId();
+  const popupId = useId();
 
   const matches = useMemo(() => {
     const wanted = search.trim().toLowerCase();
@@ -55,7 +55,7 @@ export function RecordPicker({ id, label, noun, value, options, placeholder, inv
           role="combobox"
           aria-label={label}
           aria-expanded={open}
-          aria-controls={contentId}
+          aria-controls={open ? popupId : undefined}
           aria-invalid={invalid}
           className="input flex items-center justify-between gap-2 text-left"
         >
@@ -67,10 +67,10 @@ export function RecordPicker({ id, label, noun, value, options, placeholder, inv
       </Popover.Trigger>
       {/* Kept inside the dialog: portaled out of it, the list can't be scrolled with a wheel. */}
       <Popover.Content
-        id={contentId}
+        id={popupId}
         align="start"
         sideOffset={4}
-        className="z-50 w-[var(--radix-popover-trigger-width)] rounded-card bg-panel p-1.5 ring-1 ring-float-edge shadow-(--shadow-picker)"
+        className="z-50 w-[var(--radix-popover-trigger-width)] rounded-card bg-raised p-1.5 shadow-(--shadow-popover)"
       >
         <Command shouldFilter={false} label={label}>
           <Command.Input
@@ -85,7 +85,7 @@ export function RecordPicker({ id, label, noun, value, options, placeholder, inv
                 key={option.id}
                 value={String(option.id)}
                 onSelect={() => choose(option.id)}
-                className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 data-[selected=true]:bg-hover"
+                className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 data-[selected=true]:bg-page"
               >
                 <span className="min-w-0 truncate">
                   {option.name}
@@ -101,7 +101,7 @@ export function RecordPicker({ id, label, noun, value, options, placeholder, inv
                   <Command.Item
                     value="add"
                     onSelect={add}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold data-[selected=true]:bg-hover"
+                    className="flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold data-[selected=true]:bg-page"
                   >
                     <Plus size={15} aria-hidden="true" />
                     {search.trim() ? `Add "${search.trim()}"` : `Add ${noun}`}

@@ -1,43 +1,22 @@
-# Search
+# Spec: Search
 
-The search box in the top bar, which finds any organization, contact or deal by name. The tables keep their own search boxes (T1, T2). Part of the Accountable spec: read [docs/spec.md](../spec.md) first, because its terms and [Not in Accountable yet](../spec.md#not-in-accountable-yet) apply here too.
+Part of the [spec](../spec.md), which has the summary, the terms, the quality rules and the index of every area file.
 
-## Requirements
+## Search
 
-- **L1.** A search box in the top bar, on every signed-in screen, including the not-found pages, finds organizations, contacts and deals by any part of their name, in any case. "harb" finds Harbor & Pine, and so does "PINE".
-- **L2.** Matches appear in a list under the box as you type, grouped as Organizations, Contacts and Deals, with up to 5 in each group. Names that start with what was typed come first, then the rest, each part in name order. A group with no matches is left out.
-- **L3.** A group with more matches than it shows ends with "Search all contacts for "harb"", which opens that table with its search box filled in (T4). The table's search folds case the same way, so it shows every match the list counted.
-- **L4.** Picking a match opens its record, then clears and closes the search.
-- **L5.** It all works by keyboard: the arrow keys move through the matches across the groups, Enter opens the highlighted one, which is the first until another is chosen, and Escape clears the box and closes the list. While a newer search is on its way, the last one's matches stay in view, faded, and can't be chosen. Pressing `/` anywhere outside a text field puts the cursor in the box.
-- **L6.** Nothing matching says "No matches for "harb"." A search that fails says "Couldn't search. Try again." in the list, and what's typed stays.
-- **L7.** Search works the same on SQLite and Postgres, including for names with accented letters.
+- **K1.** A search box in the top bar, on every screen once signed in, finds organizations, contacts, deals and products by any part of their name. Activities, quotes, invoices, archived products ([G10](products.md#archiving)) and bills aren't searched. Invoices and bills are found from their own tables' searches ([V22](invoices.md#invoices-table), [E13](bills.md#bills-table)).
+- **K2.** Search ignores case, in any language, so "émile" finds "Émile", and gives the same results in the local copy, on SQLite, and the shared app, on Postgres. Spaces at either end are ignored, and `%` and `_` match only themselves.
+- **K3.** Results update as you type, from the first letter, once typing pauses for 150ms. A reply to an older search never replaces a newer one.
+- **K4.** Results come in four groups, Organizations, Contacts, Deals and Products, in that order, and a group with no matches is left out. Each group shows up to 5: names that start with the text come first, then the rest, each in alphabetical order. A group with more than 5 ends with "See all 12 contacts" (or the matching word), which opens that section's table with the same search (T4). The table also searches its other columns (T2), such as a product's description, so it can show more than the group counted.
+- **K5.** Each result shows its name, with the part that matches in semibold, and one detail in muted ink: an organization's industry, a contact's organization, a deal's organization, or a product's unit price, with its cents, in JetBrains Mono (G3). A deal also shows its stage chip after its name.
+- **K6.** The arrow keys move through the results, Enter opens the one highlighted, and clicking a result opens it too. Opening a result clears the box and closes the list. Escape closes the list, and a second Escape clears the box.
+- **K7.** With no matches, the list says "No organizations, contacts, deals or products match "harbour"." If the search fails, it says "Couldn't search. Try again." and keeps what was typed, and clicking the box or pressing the down arrow tries again. A lost connection shows the message in N5 as usual, and adds nothing to the list.
+- **K8.** While the next search loads, the last results stay on screen, so the list doesn't flicker as you type. Clearing the box drops them. The box takes up to 100 characters, the longest search the API accepts. The backend answers each search with one query, every kind at once, so a keystroke costs one round trip to the database.
 
-## Design
+## Screens
 
-### The box and its list
+### Search box and results
 
-The box sits in the top bar between the five sections and today's date, 280px wide, in the Page color with an 8px radius and a magnifying glass icon in muted ink. Its placeholder is "Search", and its label for screen readers is "Search organizations, contacts and deals". It's built with `cmdk` and a Radix Popover, as the record pickers are (F3), so it needs no new dependency.
+The search box sits in the top bar after the nine sections and the Copilot button ([Shell](shell.md#shell)). It's 136px wide, narrowed from 180px to make room for the Copilot button, and 36px tall, so the top bar still fits on one line at 1280px, in the page color like other inputs, with a magnifier icon and the placeholder "Search". Its label for screen readers is "Search organizations, contacts, deals and products", and it tells them whether its results are open.
 
-The list opens under the box once something is typed. It's 440px wide, on the panel color with the Shadow token and an 8px radius, and scrolls by itself if it's taller than the window allows.
-
-```
-+--------------------------------------------+
-| Organizations                              |
-|   Harbor & Pine          Hospitality       |
-| Contacts                                   |
-|   Sam Harbison           Northwind Supply  |
-| Deals                                      |
-|   Harbor & Pine renewal  $36,000  Proposal |
-|   Search all deals for "harb"              |
-+--------------------------------------------+
-```
-
-Each group is headed by its name in the label style and muted ink. Each match shows its name in ink, then, in muted ink: an organization's industry, a contact's organization, or a deal's organization, then its value in JetBrains Mono and its stage chip. The highlighted match uses the Hover token. The "Search all" line is a text link in the Rule underline style.
-
-### How it searches
-
-The list asks the backend once typing pauses for 150ms. `GET /api/search?q=` returns up to 5 matches in each group, with each group's full count.
-
-The backend reads the names and ids of all three tables and matches them in Python, comparing `str.casefold()` of each name with that of the search text. SQLite's own lower-casing only covers the letters A to Z, so matching in the database would differ between SQLite and Postgres for names such as "Zoë", and Python's matching treats the search text as plain text, with no wildcards. At the limits in Q1 that's about 1,600 short names a search, well inside the time allowed.
-
-The search text is trimmed and capped at 100 characters. An empty search returns nothing without reading the tables.
+The results open below the box, 420px wide, much wider than the box, and lined up with its right edge, on the raised surface with a soft shadow, rounded like picker lists. Group headings are labels in muted ink. Each result is one 44px row, with the highlighted one in the page color, as rows are on hover. Built with `cmdk` and Radix Popover, like the record pickers.

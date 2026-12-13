@@ -1,61 +1,198 @@
 # Spec: Accountable
 
-This spec describes Accountable as it stands today: what it does and how it's built and looks. This file is a short summary of the whole product with an index, and the detail lives in one file per area in `docs/specs/`. Together they're the description of the whole product, so a change that alters what Accountable does updates the files it affects to match. The chosen design is `docs/mockups/4-chosen-design.html`, described under [Chosen design](specs/visual-design.md#chosen-design). It sets the layout and look, and the spec matches it.
+This file is the short version of the spec: the problem Accountable solves, what it is, the terms and quality rules every area shares, and an index of the [area files](#area-files) in `docs/specs/`, which hold the detail. Together they describe Accountable as it is today. A change edits the files it affects on its branch, so that once the change is merged, the spec describes the product with that change in it. Each change's own intent and plan are in `docs/changes/<branch name>/`.
 
-## The problem
+The look is set by [Visual design](specs/visual-design.md#visual-design) and the [design reference](specs/visual-design.md#design-reference), `docs/mockups/4-chosen-design.html`. The stack is in `docs/TECH_STACK.md`.
 
-A small business keeps track of its customers and sales in spreadsheets, inboxes and people's heads. Nobody can see at a glance:
+## Problem
 
-1. which companies we deal with,
-2. who our contacts are,
-3. what's in the sales pipeline,
-4. what happened last with a customer,
-5. what needs doing next.
+A small business keeps track of its customers and sales in spreadsheets, inboxes and people's heads. Nobody can see at a glance which companies we deal with, who our contacts are, what's in the sales pipeline, what happened last with a customer or what needs doing next. Prices live in people's heads and old emails too, so the same thing gets quoted at different prices. What's agreed with a customer is in emails and spreadsheets, so nothing ties a quote to its deal, and nobody can see what was offered or whether the customer accepted. Once a deal is won, billing happens somewhere else, so nobody can see what customers owe, which invoices are overdue or who has paid. And nobody can see what the business owes in turn: which supplier bills are unpaid, when they're due, or what the business spends each month. Once all of this is in one place, finding an answer or making a small change can still mean clicking through several pages, when people would rather ask in plain English and have it done.
 
 ## What Accountable is
 
-Accountable is a business management system: a sales CRM that will grow into a full Business OS, including ERP. Today it's a complete sales CRM for a small team, shared on the web: a private Salesforce that does the everyday CRM essentials really well, and feels sharp, modern and professional.
+Accountable is a business management system: a sales CRM that will grow into a full Business OS, including ERP. Today it's a complete sales CRM for a small team, shared on the web: a private Salesforce that does the everyday CRM essentials really well. Beyond the CRM, it holds the business's price list and the quotes made from it, each on its deal, which a customer's yes turns into a won deal. It bills customers for won deals: invoices made from the price list, the payments against them, and what's still owed. And it keeps the bills the business receives from suppliers, with what it owes and what it spends. A Copilot beside every page answers questions and makes everyday CRM changes asked in plain English, using the app's own API as the signed-in person, and asks before it changes anything. It should feel sharp, modern and professional, and be a pleasure to use.
 
-It has five sections: the Dashboard, Organizations, Contacts, Deals and the Pipeline. It keeps four kinds of record: organizations, the contacts who work there, the deals we hope to win with them, and the activities (notes, calls and emails) logged against contacts and deals. A search box in the top bar finds any organization, contact or deal by name, and a menu under your initials holds the theme, Light, Dark or System, and signing out.
+**Who uses it:** a small sales team, sharing one Accountable every day with their own real data. Each person signs in with their own email and password, everyone works on the same records, and each record shows who added it. They start from the sample data to look around, then clear it and type in their own records. No other systems are involved yet, apart from OpenRouter, which supplies the Copilot's model once the team adds a key.
 
-It's used by a small sales team, every day, with their own real data. Everyone signs in and works on the same records, and each record shows who added it. The team starts from the sample data to look around, then empties it and types in their own records. It runs on Render, with its data and sign-in on Supabase, and no other systems are involved.
+**Two ways to run it:** the **shared app** is the team's, on Render, with its data in Postgres on Supabase. The **local copy** runs on one computer with `npm run dev`, with the sample data and made-up teammates to sign in as, and needs neither Supabase nor the internet, apart from the Copilot, which needs the internet to reach OpenRouter. It's where the app is built and tried out, and nothing done in it reaches the team's data. [running.md](specs/running.md) has both.
 
-### Not in Accountable yet
+**Nine sections:**
 
-Roles and permissions; a sign-up page; signing in with Google, magic links or a password reset; a full history of who did what, beyond who added and last changed each record; live updates when someone else makes a change; a layout for phones; AI features; email, calendar or phone integrations; currencies other than US dollars; reports beyond the dashboard; tags or custom fields; changing the pipeline stages; importing or exporting data; and copying records between a local file and Supabase.
+| Section | What it's for |
+|---|---|
+| Dashboard | The landing page: how sales are going at a glance and what needs doing next, with what we're owed, what we owe and what we spend below |
+| Organizations | The companies we do business with, each with its contacts, its deals and a combined timeline |
+| Contacts | The people we deal with, including leads and customers, each with a timeline |
+| Deals | The potential sales, each with its stage, value, close date and timeline |
+| Pipeline | The deals as cards on a board, one column per stage, moved by dragging |
+| Products | The price list: what the business sells, and at what price |
+| Quotes | The prices offered to customers, each quote on its deal, with its status and a PDF to send |
+| Invoices | What customers have been billed for won deals, what they've paid and what they still owe |
+| Bills | The bills the business receives from suppliers: what's unpaid, what's overdue and what's been paid |
 
-## Index
+Around them, a Copilot button in the top bar opens the Copilot panel beside the page, a search box finds any organization, contact, deal or active product, and a menu under your initials holds the theme, Company settings and Sign out. Below the dashboard's own part, a Money section shows what customers owe, how late it is, and the payments received each month, then what the business owes its suppliers, what's overdue, the bills due in the next 30 days, and spending by category.
 
-[Not in Accountable yet](#not-in-accountable-yet) and the [Terms](#terms) below apply in every area file. Requirement IDs, such as N1 or P4, are unique across the files.
+**Nine kinds of record:**
 
-| Area | File | Holds |
-|---|---|---|
-| Decisions | [specs/decisions.md](specs/decisions.md) | The project owner's decisions: agreed, worth knowing, and smaller calls |
-| Shell and themes | [specs/shell.md](specs/shell.md) | The top bar, addresses, error screens and the Light, Dark and System themes (N1 to N8), and the shell screen |
-| Sign-in, people and the user menu | [specs/sign-in.md](specs/sign-in.md) | Signing in and out, people, who added each record, the user menu (U1 to U15), how the backend checks a token, and the test sign-in |
-| Search | [specs/search.md](specs/search.md) | The top-bar search (L1 to L7) and how it matches |
-| Organizations, contacts and deals | [specs/records.md](specs/records.md) | Tables (T1 to T9), adding and editing (F1 to F11), deleting (D1 to D3), record pages (R1 to R6), and their screens |
-| Deals: stage changes and the pipeline | [specs/deals.md](specs/deals.md) | Stage changes (S1 to S7), the pipeline (P1 to P9), the backend stage-change rules, and the pipeline screen |
-| Activities and timelines | [specs/activities.md](specs/activities.md) | Activities, follow-ups and timelines (A1 to A5) |
-| Dashboard | [specs/dashboard.md](specs/dashboard.md) | The dashboard's figures, charts and lists (H1 to H9), and its screen |
-| Data, sample data and running | [specs/data.md](specs/data.md) | Sample data (M1 to M6), running and keeping data (C1 to C8), where the data lives, the data model, reset and empty, and the commands and first run |
-| Architecture | [specs/architecture.md](specs/architecture.md) | The architecture and file layout, libraries, API, frontend rules, and deploying to Render |
-| Visual design | [specs/visual-design.md](specs/visual-design.md) | Color tokens, stage and chart colors, type, shapes, charts, motion, words, and the chosen design |
-| Quality, security and testing | [specs/quality.md](specs/quality.md) | Quality (Q1 to Q4), security, and testing |
+- **Organization:** a company we do business with. It has many contacts and many deals.
+- **Contact:** a person we deal with, at an organization, with a status of lead, qualified or customer.
+- **Deal:** a potential sale, with an organization and a main contact, moving through six stages.
+- **Activity:** a note, call or email that happened, or needs to happen, with a contact or a deal, with an optional follow-up date.
+- **Product:** something the business sells, with a unique name, a description and a unit price in dollars and cents. It's archived rather than deleted once it's no longer sold.
+- **Quote:** the prices offered on a deal, as lines from the price list with a quantity and a price each, added up with the tax. It's a draft until it's sent, then accepted or declined, and it's never deleted.
+- **Invoice:** a bill for a won deal, made of lines from the price list, with tax from the company settings. It starts as a draft, gets its number when it's issued and never changes after, and can be voided but not deleted once issued.
+- **Payment:** money received against an issued invoice, in full or in part, with a date, an amount, a method and an optional reference.
+- **Bill:** a bill the business has received from a supplier, which is an organization. It has the supplier's own bill number, a bill date and a due date, an amount before tax, the tax, a category and notes, and is unpaid or paid. An unpaid bill is overdue once its due date has passed.
+
+**One set of company settings:** the business's own details for its quotes and invoices, shared by the whole team: its name, address, email and phone, a tax label and rate, the payment terms, the prefixes for quote and invoice numbers, and how invoices look, with one of three designs, an accent color and a logo. Quotes and invoices share the counter that numbers them and the sums for their totals ([B15 to B17](specs/settings.md#for-quotes-and-invoices)). Quotes use the settings for their numbers, their tax and the company's details on their PDFs, and keep the details and the tax as they were when each was sent. An invoice keeps them as they were when it was issued, and takes its look from the settings as they are when its PDF is made. Quotes keep Accountable's own look. Bills don't use the settings: a bill's tax is the supplier's, and its due date is 30 days after its bill date.
+
+**Not in Accountable yet:**
+
+- Roles and permissions: everyone who can sign in can do everything
+- A sign-up page, a password reset, changing a password in the app, or signing in with Google or a magic link. People are added, and their passwords set, in Supabase's dashboard.
+- Moving the records in a local copy to the shared app
+- Seeing teammates' changes as they happen. They show when the window is used again or the page is refreshed.
+- A warning when two people edit the same record, or the company settings, at once. The last save wins.
+- A history of every change. Each record keeps who added it and who last changed it, and the company settings keep who last changed them, nothing in between.
+- A layout for phones
+- Credit notes or refunds. A mistake on an issued invoice is put right by voiding it, which needs its payments deleted first.
+- Emailing quotes or invoices, a page where a customer accepts a quote online, payment reminders, online payment or recurring invoices. A quote or an invoice reaches the customer as a downloaded PDF.
+- Turning a quote into an invoice
+- A customer's address, or notes, on a quote
+- Bank details or other payment instructions on invoices
+- Quotes, invoices or bills in the top bar's search. Each section's table has a search of its own.
+- Emoji, or scripts such as Chinese or Arabic, on invoices. The invoice's fonts can't draw them, so a draft that has them isn't saved.
+- Editing a payment. One entered by mistake is deleted and recorded again.
+- Purchase orders, receipts, or approving bills before they're paid
+- Paying part of a bill, or recurring bills
+- Attaching a scan of a bill
+- Accounting entries, such as a ledger or a chart of accounts
+- Personal settings. The theme belongs to the browser (L2), and the company settings to the team.
+- AI features beyond the Copilot. The Copilot can't delete anything, change the company settings or people, or add or change quotes, invoices, payments or bills. It keeps no conversation past a reload, and takes no voice or files.
+- Email, calendar or phone integrations
+- Currencies other than US dollars, or more than one tax rate on what the business sells. A bill's tax is entered as the supplier charged it.
+- Products on deals. Quotes and invoices have them, as lines.
+- Stock levels, product categories, units of measure or variants
+- Price lists for particular customers, or discounts
+- Reports beyond the dashboard
+- Tags or custom fields
+- Changing the pipeline stages
+- Importing, exporting or backing up data
+- Undo, apart from restoring an archived product, and the Undo that marks a bill paid again just after it was marked unpaid
 
 ## Terms
 
 | Term | Meaning |
 |---|---|
-| Today | The date where the backend runs, in its time zone: this computer's for `npm run dev`, and `America/Chicago`, the `TZ` setting, on Render |
-| Person | Someone who can sign in, added in Supabase's dashboard |
-| Signed in | Holding a valid Supabase session in this browser |
-| Sample data | Records nobody added, shown with "Sample data" in place of a person |
+| Shared app | The team's Accountable, on Render, with its data in Supabase. `npm start` runs it on this computer. |
+| Local copy | Accountable on one computer from `npm run dev`, with its own SQLite file and made-up teammates |
+| Teammate | Someone who can sign in to the shared app, added in Supabase's dashboard. In the local copy, one of the four made-up teammates. |
+| Name | A teammate's display name in Supabase, or their email if they have none |
+| Initials | From the name, such as AR for Alex Rivera, or the email's first letter if there's no display name |
+| Added by, last changed by | The teammate who added a record, and the one whose save last changed it |
+| Theme | Light, Dark or System, chosen in the menu. System follows the device's setting. |
+| Mode | What's on screen, light or dark, set by the theme |
+| Today | The date in the team's time zone. The backend takes it from `TZ`, which `render.yaml` sets, or from the computer's own zone without it. The browser takes it from the device, which for the team is the same zone. |
 | Open deal | Stage is New, Qualified, Proposal or Negotiation |
 | Closed deal | Stage is Won or Lost |
 | Late deal | An open deal whose close date is before today. A deal due today isn't late. |
+| Usual probability | The probability of close a deal takes when it moves to a stage, from the table below |
 | Expected revenue | Value times probability, rounded to the nearest dollar for each deal, then added up. Halves round up, on both the backend and the frontend, using whole-number arithmetic. Open deals only. |
 | Month won | The calendar month of a Won deal's close date |
+| Lead | A contact with the Lead status. There's no separate list of leads. |
 | Overdue follow-up | Not done, with a follow-up date before today |
 | Upcoming follow-up | Not done, with a follow-up date of today or later |
 | Blank link | A deal's organization or main contact, or a contact's organization, cleared by a delete. Shown as "None". |
+| Unit price | A product's price for one, in US dollars and cents, kept as a whole number of cents |
+| Active product | A product that isn't archived. Every product starts out active. |
+| Archived product | A product taken off the price list. It's hidden from the Products table unless Show archived is ticked, and from the top bar's search, and Restore makes it active again. |
+| Company settings | The one set of company details the whole team shares, on the Company settings page. Not to be confused with the three settings in `.env` and Render that decide which copy runs (C8). |
+| Tax rate | The sales tax as a percentage, from 0 to 100 with up to three decimal places, such as 8.875% |
+| Payment terms | How many days customers have to pay, from 0 to 365 |
+| Number prefix | The start of a quote's or an invoice's number, such as QT- or INV- |
+| Held record | A deal or an organization that a record in another area points at, such as a quote or an invoice on the deal, or a bill from the organization. It can't be deleted (D4). A quote holds its deal, every invoice its deal and an issued one the organization it was issued to, and a bill its supplier. |
+| Quote number | The quote prefix, then the next in the quotes' own count, such as QT-0004, taken when the quote is first saved (B15, Q9) |
+| Line | One product on a quote or an invoice, with the name it had when added, a description, a quantity and a unit price. Its amount is the quantity times the unit price. |
+| Quote's value | The subtotal of its lines, before tax, as a deal's value is before tax (Q16) |
+| Quote status | Draft, Sent, Accepted or Declined, saved on the quote (Q6) |
+| Expired quote | A sent quote whose valid-until date is before today. It shows as Expired, and is still a sent quote underneath (Q7). |
+| Valid-until date | The last day a quote holds: 30 days after the quote's date, the day it was first saved, unless it's changed while a draft |
+| Prepared for | Who a quote is for: the deal's organization and main contact, followed while it's a draft and fixed once it's sent or declined (Q18) |
+| Draft | An invoice not yet issued, or a quote not yet sent. A draft invoice has no number, follows the company settings, and can be changed or deleted. A draft quote has its number, and can be changed but never deleted |
+| Issued invoice | An invoice that has its number, issue date and due date. It never changes, apart from the payments against it and being voided |
+| Void invoice | An issued invoice that was voided to put right a mistake. It keeps its number, is marked VOID, and nothing is owed on it |
+| Bill to | Who an invoice is for, as typed on the draft, filled in to start with from the deal's organization and main contact |
+| Issue date, due date | The day an invoice was issued, and that day plus the payment terms as they were then |
+| Balance, owed | An issued invoice's total less its payments. Nothing is owed on a draft or a void invoice |
+| Paid invoice | An issued invoice with nothing owed |
+| Part paid | An issued invoice with some but not all of it paid, not yet past its due date |
+| Overdue invoice | An issued invoice with money owed after its due date. One due today isn't overdue. Not to be confused with an overdue follow-up |
+| Days late | How many days an overdue invoice is past its due date |
+| Shows as | Which of Draft, Issued, Part paid, Overdue, Paid and Void an invoice's chip and mark say ([V3](specs/invoices.md#invoices)) |
+| Design | One of the three ways an invoice can look, Classic, Banner or Ledger, chosen in Company settings |
+| Accent color | The color a design picks things out in, chosen in Company settings, at least 4.5:1 against white |
+| Bill | A bill the business has received from a supplier, for money it owes |
+| Supplier | The organization a bill is from. Any organization can be one, and a customer can be a supplier too. |
+| Bill number | The supplier's own number for its bill, unique among that supplier's bills, ignoring case |
+| Bill total | A bill's amount before tax plus its tax, in dollars and cents, worked out by the backend |
+| Unpaid bill | A bill not yet marked paid, overdue or not |
+| Overdue bill | An unpaid bill whose due date is before today. A bill due today isn't overdue. |
+| Paid bill | A bill marked paid, with the date it was paid |
+| What we owe | The total of every unpaid bill, tax included |
+| Bill category | One of Software, Contractors, Travel, Office, Marketing and Other, set on each bill |
+| Spending | The bills' totals, tax included, by the month of their bill date, paid or not |
+| Copilot | The panel that answers questions and makes everyday CRM changes asked in plain English, with a model from OpenRouter |
+| Tool | One thing the Copilot can do, a read or a change, each one a call to one of Accountable's own routes, listed in `shared/copilot-tools.json` |
+| Change card | The card the Copilot shows before a change, saying what will change, with Confirm and Cancel. Nothing changes until Confirm |
+| OpenRouter key | `OPENROUTER_API_KEY`, in `.env` or Render's settings. Without it, the Copilot isn't set up. Not to be confused with the company settings |
+
+| Stage | Usual probability |
+|---|---|
+| New | 5% |
+| Qualified | 20% |
+| Proposal | 40% |
+| Negotiation | 70% |
+| Won | 100% |
+| Lost | 0% |
+
+## Quality
+
+- **Q1.** At 1,000 contacts, 500 deals, 5,000 activities, 500 products, 1,000 quotes with 5,000 lines between them, 1,000 invoices with 3,000 lines and 1,500 payments, and 1,000 bills, in the local copy: the dashboard's data, and each part of the Money section's, arrive in under 200ms, a table opens in under a second, an invoice's PDF downloads in under a second, a table's search keystroke updates within 100ms, the top bar's search shows its results within 300ms of the last keystroke, and dragging a card stays smooth, meaning no task longer than about 250ms, which leaves room for cards to slide apart during a drag. A quote with 100 lines updates its preview within 100ms of a keystroke, and its PDF downloads in under a second. The shared app on Render's free plan is slower, and isn't held to these figures ([deploy.md](specs/deploy.md#free-plan-limits)). Nor are the Copilot's answers, which wait on OpenRouter's model, though its tools are the same routes as the app's and keep their speed.
+- **Q2.** No errors in the browser's console, on any screen, at any time.
+- **Q3.** All controls can be reached by keyboard, with a visible focus ring. Animations respect the system's reduced motion setting.
+- **Q4.** Chrome is the one supported and tested browser. Safari and Firefox may work, but nobody has checked.
+
+## Area files
+
+Each area of the product has a file in `docs/specs/` with its requirements and, where it has one, its screen. The files under Across every area describe how the whole product looks and is built. Requirement ids, such as T5 or P4, are unique across the files. Q1 to Q4 are the quality rules above, and the quotes' requirements carry on from Q5.
+
+**Product areas**
+
+| File | What it covers | Requirements |
+|---|---|---|
+| [shell.md](specs/shell.md) | The top bar, with the Copilot button, addresses, missing pages, the connection message, failed reads, the menu, the theme, and the shell's screen | N1 to N7, L1 to L5 |
+| [sign-in.md](specs/sign-in.md) | Signing in and out, names and initials, who added and changed each record, the local copy's made-up teammates, and the sign-in screen | U1 to U16 |
+| [search.md](specs/search.md) | The top bar's search, and its screen | K1 to K8 |
+| [records.md](specs/records.md) | Organizations, contacts and deals: the tables, adding and editing, deleting, held records, the record pages and the panels other areas add to them, and their screens | T1 to T10, F1 to F12, D1 to D4, R1 to R7 |
+| [deals.md](specs/deals.md) | Stage changes, the pipeline board and its screen | S1 to S9, P1 to P11 |
+| [activities.md](specs/activities.md) | Activities, follow-ups and timelines | A1 to A7 |
+| [products.md](specs/products.md) | The price list: unit prices in dollars and cents, unique names, archiving and restoring, the product page, and their screens | G1 to G12 |
+| [quotes.md](specs/quotes.md) | Quotes: statuses, lines, amounts and tax, Prepared for, sending, accepting and declining, copying, the PDF, the Quotes section, the panels on deals and organizations, and their screens, the quote document included | Q5 to Q37 |
+| [invoices.md](specs/invoices.md) | Invoices and payments: drafts, issuing, voiding, payments, the invoice page, the panels on deals and organizations, the Invoices table, the PDF, the three designs, invoices' row of the dashboard's Money section, and their screens | V1 to V31 |
+| [bills.md](specs/bills.md) | Bills from suppliers: amounts in cents, unique bill numbers, due dates, categories, paid, unpaid and overdue, the table, the form, the bill page, an organization's bills, bills' row of the dashboard's Money section, and their screens | E1 to E24 |
+| [copilot.md](specs/copilot.md) | The Copilot: asking, what it can and can't do, confirming a change, untrusted text, the model and its key, when it can't answer, how it works, and the panel's screen | J1 to J25 |
+| [dashboard.md](specs/dashboard.md) | The dashboard's figures, charts and lists, the sections other areas add below them, and its screen | H1 to H10 |
+| [running.md](specs/running.md) | The local copy and the shared app, sample data, keeping data, and the commands and first run | M1 to M7, C1 to C11 |
+| [settings.md](specs/settings.md) | The company settings: the page, each field's rules, how invoices look, saving, who last changed them, the sample company and the defaults, the numbers and sums quotes and invoices share, and the page's screen | B1 to B22 |
+| [deploy.md](specs/deploy.md) | The shared app on Render: `render.yaml`, building, starting, settings and the free plans' limits | W1 to W9 |
+
+**Across every area**
+
+| File | What it covers |
+|---|---|
+| [visual-design.md](specs/visual-design.md) | Color tokens and contrast, stage and chart colors, type, shapes, charts, motion, words, and the design reference |
+| [architecture.md](specs/architecture.md) | How the parts connect in each copy, every file and folder, the layout rules and the libraries |
+| [backend.md](specs/backend.md) | The data model, including users and who added each record, the backend rules and the API |
+| [frontend.md](specs/frontend.md) | Server data, signing in, today's date, instant updates, board figures, dragging, dialogs inside dialogs, search, bills and the theme |
+| [security.md](specs/security.md) | Signing in and the token check, keys and settings, row-level security, which addresses can reach the app, and what keeps the Copilot to the signed-in person's own reach |
+| [testing.md](specs/testing.md) | The type checks, tests, code checks, hooks, subagents and CI, and which tests cover which requirements |

@@ -1,148 +1,107 @@
-"""Everyone who has signed in, their names and initials, and GET /api/me.
+"""The people who sign in: who they are and what they're called (U8, U9), and the made-up teammates (U13).
 
-A person's name is the display name from their Supabase user metadata, or their
-email if they have none (U9). Records point at this table to say who added and
-last changed them, and nothing ever deletes a row, so a removed person's records
-keep their name.
+Rows come from tokens, and are never deleted, so a removed person's records still
+show their name.
 """
 
-import re
-import threading
-from collections.abc import Mapping
-from typing import Annotated, Any
+from dataclasses import dataclass
 
-from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import Column, Connection, DateTime, FromClause, Label, Table, Text, insert, select, update
+from sqlalchemy import Column, Connection, DateTime, Table, Text, insert, select, update
 
-from accountable import auth, db
+from accountable import db
 
 users = Table(
     "users",
     db.metadata,
-    # The person's Supabase user id, used as is.
-    Column("id", Text, primary_key=True),
+    Column("id", Text, primary_key=True),  # Supabase's id, or a made-up teammate's
+    Column("name", Text),
     Column("email", Text, nullable=False),
-    Column("display_name", Text),
     Column("created_at", DateTime, nullable=False, default=db.utc_now),
     Column("updated_at", DateTime, nullable=False, default=db.utc_now, onupdate=db.utc_now),
-    **db.TABLE_OPTIONS,
 )
 
-# The last row written for each person, so a request only writes when a name or
-# email has changed.
-_remembered: dict[str, tuple[str, str | None]] = {}
-_remembered_lock = threading.Lock()
+
+class Person(BaseModel):
+    """Who added or changed something, as replies carry it."""
+
+    id: str
+    name: str
 
 
-def name_of(display_name: str | None, email: str) -> str:
-    return (display_name or "").strip() or email
-
-
-def initials(display_name: str | None, email: str) -> str:
-    """The first letters of the first and last words of the name. With no name, the
-    first letter of the email and the letter after its first dot, dash or underscore
-    before the @, if there is one.
-    """
-    words = (display_name or "").split()
-    if words:
-        letters = words[0][0] + (words[-1][0] if len(words) > 1 else "")
-    else:
-        local = email.split("@")[0]
-        parts = re.split(r"[._-]", local, maxsplit=1)
-        letters = local[:1] + (parts[1][:1] if len(parts) > 1 else "")
-    return letters.upper()
-
-
-def name_or_none(display_name: str | None, email: str | None) -> str | None:
-    """A recorded person's name, or None for a record nobody added, which shows "Sample data"."""
-    return None if email is None else name_of(display_name, email)
-
-
-class People:
-    """Who added a record and who last changed it, joined from the users table.
-
-    Each record's query adds these columns and joins, then names() turns a row's
-    columns into created_by_name and updated_by_name.
-    """
-
-    def __init__(self, table: Table, *, prefix: str = ""):
-        self.table = table
-        self.creator = users.alias(f"{prefix}{table.name}_creator")
-        self.changer = users.alias(f"{prefix}{table.name}_changer")
-
-    def join(self, from_clause: FromClause) -> FromClause:
-        return from_clause.outerjoin(self.creator, self.table.c.created_by == self.creator.c.id).outerjoin(
-            self.changer, self.table.c.updated_by == self.changer.c.id
-        )
-
-    def columns(self) -> list[Label]:
-        return [
-            self.creator.c.display_name.label("creator_display_name"),
-            self.creator.c.email.label("creator_email"),
-            self.changer.c.display_name.label("changer_display_name"),
-            self.changer.c.email.label("changer_email"),
-        ]
-
-
-def names(row: Mapping[str, Any]) -> dict[str, str | None]:
-    return {
-        "created_by_name": name_or_none(row["creator_display_name"], row["creator_email"]),
-        "updated_by_name": name_or_none(row["changer_display_name"], row["changer_email"]),
-    }
-
-
-def is_remembered(person: auth.Person) -> bool:
-    with _remembered_lock:
-        return _remembered.get(person.id) == (person.email, person.display_name)
-
-
-def forget_everyone() -> None:
-    """For a database that's been swapped for another, as the tests do."""
-    with _remembered_lock:
-        _remembered.clear()
-
-
-def remember(conn: Connection, person: auth.Person) -> None:
-    """Writes the person's row if it's missing or out of date, in the caller's transaction."""
-    wanted = (person.email, person.display_name)
-    row = conn.execute(select(users.c.email, users.c.display_name).where(users.c.id == person.id)).one_or_none()
-    if row is None:
-        conn.execute(insert(users).values(id=person.id, email=person.email, display_name=person.display_name))
-    elif tuple(row) != wanted:
-        conn.execute(
-            update(users).where(users.c.id == person.id).values(email=person.email, display_name=person.display_name)
-        )
-
-
-def signed_in(person: Annotated[auth.Person, Depends(auth.person_from_token)]) -> auth.Person:
-    """The person whose token came with this request, with their row written if it needs to be."""
-    if not is_remembered(person):
-        with db.writing() as conn:
-            remember(conn, person)
-        # Only once the row is committed, so a write that's rolled back is tried again.
-        with _remembered_lock:
-            _remembered[person.id] = (person.email, person.display_name)
-    return person
-
-
-SignedIn = Annotated[auth.Person, Depends(signed_in)]
-
-router = APIRouter()
-
-
-class Me(BaseModel):
+class Profile(BaseModel):
     id: str
     name: str
     email: str
     initials: str
 
 
-@router.get("/me")
-def me(person: SignedIn) -> Me:
-    return Me(
-        id=person.id,
-        name=name_of(person.display_name, person.email),
-        email=person.email,
-        initials=initials(person.display_name, person.email),
-    )
+def name_of(name: str | None, email: str) -> str:
+    """The display name, or the email for someone with none."""
+    return (name or "").strip() or email
+
+
+def initials(name: str | None, email: str) -> str:
+    """AR for Alex Rivera, one letter for a one-word name, the email's first letter without a name."""
+    words = (name or "").split()
+    if not words:
+        return email[:1].upper()
+    if len(words) == 1:
+        return words[0][0].upper()
+    return (words[0][0] + words[-1][0]).upper()
+
+
+def person(id: str | None, name: str | None, email: str | None) -> Person | None:
+    """A reply's person, or None for a record from before sign-in (U12)."""
+    if id is None or email is None:
+        return None
+    return Person(id=id, name=name_of(name, email))
+
+
+def profile(id: str, name: str | None, email: str) -> Profile:
+    return Profile(id=id, name=name_of(name, email), email=email, initials=initials(name, email))
+
+
+def remember(conn: Connection, id: str, name: str | None, email: str) -> bool:
+    """Adds the person, or updates their name and email if either changed. Returns whether it wrote.
+
+    Call it inside db.writing(), so two first requests can't both add the same person.
+    """
+    name = (name or "").strip() or None
+    known = conn.execute(select(users.c.name, users.c.email).where(users.c.id == id)).one_or_none()
+    if known is None:
+        conn.execute(insert(users).values(id=id, name=name, email=email))
+        return True
+    if (known.name, known.email) == (name, email):
+        return False
+    conn.execute(update(users).where(users.c.id == id).values(name=name, email=email))
+    return True
+
+
+@dataclass(frozen=True)
+class Teammate:
+    id: str
+    name: str | None
+    email: str
+
+
+# The local copy's made-up teammates (U13). The shared app has them too, as the
+# people the sample data is put down to, though nobody can sign in as them there.
+TEAMMATES = [
+    Teammate("teammate-alex-rivera", "Alex Rivera", "alex.rivera@accountable.example"),
+    Teammate("teammate-dana-whitfield", "Dana Whitfield", "dana.whitfield@accountable.example"),
+    Teammate("teammate-theo-brandt", "Theo Brandt", "theo.brandt@accountable.example"),
+    # No display name, so the email standing in for a name always has a case to show.
+    Teammate("teammate-robin", None, "robin@accountable.example"),
+]
+
+
+def add_missing_teammates(conn: Connection) -> None:
+    """Puts back any made-up teammate the users table lacks, so there's always someone to sign in as."""
+    for teammate in TEAMMATES:
+        remember(conn, teammate.id, teammate.name, teammate.email)
+
+
+def teammate(number: int) -> str:
+    """The teammate a numbered sample record is put down to, taking turns."""
+    return TEAMMATES[number % len(TEAMMATES)].id
