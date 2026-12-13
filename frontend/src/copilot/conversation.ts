@@ -18,6 +18,9 @@ import {
 export const MOST_STEPS = 8;
 export const TOO_MANY_STEPS = "That took too many steps. Try asking in smaller parts.";
 const NO_ANSWER = "The Copilot couldn't get an answer. Try again.";
+const STOPPED_ROW = "Stopped.";
+/** Stop can come after the change reached the backend, so it may have been made (J3). */
+const CHANGE_STOPPED = "Stopped. The change may have been made.";
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 
@@ -50,6 +53,12 @@ type Waiting = { cardId: number; callId: string; decide: (decision: Decision) =>
 /** Results the model is sent for a call that never ran. */
 const DECLINED = JSON.stringify({ declined: true });
 const STOPPED = JSON.stringify({ stopped: true });
+const FAILED = JSON.stringify({ error: "This step failed." });
+/** A confirmed change cut off by Stop may have reached the backend (J3). */
+const STOPPED_MAYBE_MADE = JSON.stringify({ stopped: true, may_have_been_made: true });
+
+/** A confirmed change on its way to the backend: its row, and the call it answers. */
+type Changing = { rowId: number; callId: string };
 
 class Stopped extends Error {}
 
@@ -64,6 +73,7 @@ export class Conversation {
   private listeners = new Set<() => void>();
   private run: AbortController | null = null;
   private waiting: Waiting | null = null;
+  private changing: Changing | null = null;
   private nextId = 1;
 
   /** afterChange reads everything again, as after any save (J12). */
@@ -90,7 +100,12 @@ export class Conversation {
     try {
       await this.steps(run.signal);
     } catch (error) {
-      if (!run.signal.aborted) this.add({ kind: "problem", id: this.id(), text: problemOf(error) });
+      if (!run.signal.aborted) {
+        // Every call the model asked for needs a result, or the next request is refused (J21).
+        this.answerOpenCalls(FAILED);
+        this.failRunningRows(() => "This step failed.");
+        this.add({ kind: "problem", id: this.id(), text: problemOf(error) });
+      }
     } finally {
       if (this.run === run) {
         this.run = null;
@@ -121,13 +136,21 @@ export class Conversation {
       this.answerCall(waiting.callId, DECLINED);
       waiting.decide("stopped");
     }
+    const changing = this.changing;
+    this.changing = null;
+    if (changing) this.answerCall(changing.callId, STOPPED_MAYBE_MADE);
     this.answerOpenCalls(STOPPED);
+    this.failRunningRows((rowId) => (rowId === changing?.rowId ? CHANGE_STOPPED : STOPPED_ROW));
+    this.update({ working: false });
+  }
+
+  /** Marks every row still running, and every card still waiting, as ended. */
+  private failRunningRows(messageFor: (rowId: number) => string) {
     this.update({
-      working: false,
       items: this.state.items.map((item) => {
         if (item.kind === "card" && item.status === "waiting") return { ...item, status: "cancelled" };
         if (item.kind === "tool" && item.status === "running")
-          return { ...item, status: "failed", message: "Stopped." };
+          return { ...item, status: "failed", message: messageFor(item.id) };
         return item;
       }),
     });
@@ -200,10 +223,21 @@ export class Conversation {
       this.answerCall(callId, DECLINED);
       return;
     }
-    await this.tool(call, callId, signal, async () => {
-      const result = await runChange(call, signal);
-      this.afterChange();
-      return result;
+    await this.tool(call, callId, signal, async (rowId) => {
+      const changing = { rowId, callId };
+      this.changing = changing;
+      try {
+        const result = await runChange(call, signal);
+        this.afterChange();
+        return result;
+      } catch (error) {
+        // Stopped on its way, the change may still have been made, so the screen reads what's there (J12).
+        if (signal.aborted) this.afterChange();
+        throw error;
+      } finally {
+        // Stop has already let go of it, and a later run may hold its own.
+        if (this.changing === changing) this.changing = null;
+      }
     });
   }
 
@@ -229,12 +263,12 @@ export class Conversation {
     call: Call,
     callId: string,
     signal: AbortSignal,
-    work: () => Promise<{ reply: unknown; words: string }>,
+    work: (rowId: number) => Promise<{ reply: unknown; words: string }>,
   ) {
     const rowId = this.id();
     this.add({ kind: "tool", id: rowId, words: runningWords(call), status: "running" });
     try {
-      const { reply, words } = await work();
+      const { reply, words } = await work(rowId);
       stopIfAborted(signal);
       this.setItem(rowId, { words, status: "done" });
       this.answerCall(callId, JSON.stringify(reply));

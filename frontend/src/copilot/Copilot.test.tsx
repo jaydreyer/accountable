@@ -41,6 +41,36 @@ function renderSignedIn() {
   );
 }
 
+/**
+ * Holds /copilot/chat's reply. answerLate lets it go and waits until the app has read it,
+ * and a moment more, so whatever the app would do with it has been done.
+ */
+function holdChat() {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let read = false;
+  const stand_in = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url !== "/api/copilot/chat") return stand_in(url, init);
+    await held;
+    const reply = await stand_in(url, init);
+    const json = reply.json.bind(reply);
+    reply.json = async () => {
+      const body: unknown = await json();
+      read = true;
+      return body;
+    };
+    return reply;
+  }) as typeof fetch;
+  return {
+    answerLate: async () => {
+      release();
+      await waitFor(() => expect(read).toBe(true));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    },
+  };
+}
+
 const button = () => screen.getByRole("button", { name: "Copilot" });
 const panel = () => screen.getByRole("region", { name: "Copilot" });
 const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Ask the Copilot" });
@@ -91,13 +121,32 @@ describe("the Copilot button and panel (J1)", () => {
     expect(log().getByText("Kept.")).toBeTruthy();
   });
 
+  it("puts focus in the box once the backend says the Copilot is ready, however long that takes", async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    mockApi({ "GET /copilot": READY });
+    const stand_in = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/copilot") await held;
+      return stand_in(url, init);
+    }) as typeof fetch;
+    renderSignedIn();
+    const clicks = user();
+
+    await clicks.click(button());
+    expect(box().disabled).toBe(true);
+    answer();
+
+    await waitFor(() => expect(document.activeElement).toBe(box()));
+  });
+
   it("closes on Escape from inside, and puts focus back on the button", async () => {
     mockApi({ "GET /copilot": READY });
     renderSignedIn();
     const clicks = user();
 
     await clicks.click(button());
-    expect(document.activeElement).toBe(box());
+    await waitFor(() => expect(document.activeElement).toBe(box()));
     await clicks.keyboard("{Escape}");
 
     expect(screen.queryByRole("region", { name: "Copilot" })).toBeNull();
@@ -143,14 +192,8 @@ describe("asking (J2, J5)", () => {
   });
 
   it("turns Send into Stop while it works, and Stop ends it", async () => {
-    let answer = () => {};
-    const held = new Promise<void>((resolve) => (answer = resolve));
     mockApi({ "GET /copilot": READY, "POST /copilot/chat": () => says("Late.") });
-    const stand_in = globalThis.fetch;
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      if (url === "/api/copilot/chat") await held;
-      return stand_in(url, init);
-    }) as typeof fetch;
+    const chat = holdChat();
     renderSignedIn();
     const clicks = user();
 
@@ -158,10 +201,9 @@ describe("asking (J2, J5)", () => {
     await waitFor(() => expect(box().disabled).toBe(false));
     await clicks.type(box(), "Slow{Enter}");
     await clicks.click(await screen.findByRole("button", { name: "Stop" }));
-    answer();
-
     expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
-    await act(() => held);
+    await chat.answerLate();
+
     expect(screen.queryByText("Late.")).toBeNull();
   });
 
@@ -249,5 +291,30 @@ describe("signing out (J4, U5)", () => {
     await clicks.click(await screen.findByRole("button", { name: "Copilot" }));
 
     expect(screen.queryByText("Secret answer.")).toBeNull();
+  });
+
+  it("drops a reply that arrives after sign-out, running nothing it asks for", async () => {
+    const dashboard = { id: "a", type: "function", function: { name: "get_dashboard", arguments: "{}" } };
+    const calls = mockApi({
+      "GET /copilot": READY,
+      "POST /copilot/chat": () => ({
+        body: { message: { role: "assistant", content: null, tool_calls: [dashboard] } },
+      }),
+      "GET /dashboard": {},
+    });
+    const chat = holdChat();
+    renderSignedIn();
+    const clicks = user();
+
+    await clicks.click(button());
+    await waitFor(() => expect(box().disabled).toBe(false));
+    await clicks.type(box(), "Slow{Enter}");
+    await act(() => signOut());
+    await chat.answerLate();
+    act(() => signInWithToken("next-token"));
+    await clicks.click(await screen.findByRole("button", { name: "Copilot" }));
+
+    expect(calls.some(({ path }) => path === "/dashboard")).toBe(false);
+    expect(screen.queryByText("Slow")).toBeNull();
   });
 });

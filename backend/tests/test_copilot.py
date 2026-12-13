@@ -207,6 +207,51 @@ def test_a_long_conversation_is_trimmed_to_its_last_40_messages_starting_at_a_qu
     assert sent[-1]["tool_call_id"] == "call_1"
 
 
+def dashboard_round(calls: int) -> list[dict[str, Any]]:
+    """One of the model's messages asking for the dashboard this many times, and each result."""
+    asked = [
+        {"id": f"call_{n}", "type": "function", "function": {"name": "get_dashboard", "arguments": "{}"}}
+        for n in range(calls)
+    ]
+    return [
+        {"role": "assistant", "content": None, "tool_calls": asked},
+        *({"role": "tool", "tool_call_id": call["id"], "content": "{}"} for call in asked),
+    ]
+
+
+EARLIER = [{"role": "user", "content": "Earlier"}, {"role": "assistant", "content": "Earlier answer"}]
+BROAD_QUESTION = {"role": "user", "content": "A broad question"}
+
+
+def test_a_question_whose_own_steps_pass_40_keeps_the_question_and_its_latest_steps(api, openrouter_stand_in):
+    question = BROAD_QUESTION
+    conversation = [*EARLIER, question, *dashboard_round(4) * 8]
+    assert len(conversation) == 43
+
+    reply = ask(api, *conversation)
+    sent = openrouter_stand_in.body["messages"][1:]
+
+    assert reply.status_code == 200
+    # The last 39 of the 40 steps start at a result, so the steps start at the next round:
+    # the question and 7 rounds of 5.
+    assert len(sent) == 36
+    assert sent[0] == question
+    # The steps start at one of the model's messages, so each result follows its call.
+    steps = conversation[-(len(sent) - 1) :]
+    assert sent[1]["role"] == "assistant"
+    assert [(m["role"], m.get("tool_call_id")) for m in sent[1:]] == [(m["role"], m.get("tool_call_id")) for m in steps]
+
+
+def test_one_message_asking_for_more_tools_than_fit_leaves_only_the_question(api, openrouter_stand_in):
+    conversation = [*EARLIER, BROAD_QUESTION, *dashboard_round(40)]
+
+    reply = ask(api, *conversation)
+
+    # Its results can't all be kept, and a result can't go without its call.
+    assert reply.status_code == 200
+    assert openrouter_stand_in.body["messages"][1:] == [BROAD_QUESTION]
+
+
 # What comes back (J22)
 
 

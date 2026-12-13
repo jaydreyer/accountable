@@ -315,6 +315,40 @@ describe("Stop and New conversation (J3, J4)", () => {
     ]);
   });
 
+  it("Stop during a confirmed change says it may have been made, and reads everything again", async () => {
+    const steps = model(asks(call("a", "move_deal", { deal_id: 7, stage: "lost" })));
+    const calls = mockApi({ "POST /copilot/chat": steps.route, "GET /deals/7": DEAL, "GET /meta": META });
+    const answer = globalThis.fetch;
+    // The change reaches the backend, and its reply is cut off by Stop, as a real fetch is.
+    vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) => {
+      if (init.method !== "PATCH") return answer(url, init);
+      calls.push({ method: "PATCH", path: url, body: undefined });
+      return new Promise((_, reject) =>
+        init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))),
+      );
+    });
+    const { conversation, afterChange } = newConversation();
+
+    const asked = conversation.ask("Move it to Lost");
+    conversation.confirm((await cardWaiting(conversation)).id);
+    await waitFor(() => expect(calls.some(({ method }) => method === "PATCH")).toBe(true));
+    conversation.stop();
+    await asked;
+
+    expect(shown(conversation).slice(1)).toEqual([
+      expect.objectContaining({ kind: "card", status: "confirmed" }),
+      expect.objectContaining({ kind: "tool", status: "failed", message: "Stopped. The change may have been made." }),
+    ]);
+    expect(afterChange).toHaveBeenCalledOnce();
+
+    mockApi({ "POST /copilot/chat": steps.route });
+    await conversation.ask("Did it move?");
+    expect(steps.sent[1].slice(2)).toEqual([
+      { role: "tool", tool_call_id: "a", content: JSON.stringify({ stopped: true, may_have_been_made: true }) },
+      { role: "user", content: "Did it move?" },
+    ]);
+  });
+
   it("New conversation clears everything, and the model starts afresh", async () => {
     const steps = model(says("First."), says("Second."));
     mockApi({ "POST /copilot/chat": steps.route });
@@ -360,6 +394,44 @@ describe("when there's no answer (J19, J20, J21)", () => {
       { kind: "problem", text: detail },
     ]);
     expect(conversation.snapshot().working).toBe(false);
+  });
+
+  it("answers the calls left open when a step fails unexpectedly, so the conversation can go on", async () => {
+    const steps = model(asks(call("a", "move_deal", { deal_id: 7, stage: "lost" })), says("Asked again."));
+    // A reply the card can't be made from fails in the browser, not at the backend.
+    mockApi({ "POST /copilot/chat": steps.route, "GET /deals/7": null, "GET /meta": META });
+    const { conversation } = newConversation();
+
+    await conversation.ask("Move it to Lost");
+    expect(shown(conversation).at(-1)).toEqual({
+      kind: "problem",
+      text: "The Copilot couldn't get an answer. Try again.",
+    });
+    await conversation.ask("Try again");
+
+    expect(steps.sent[1].slice(1)).toEqual([
+      expect.objectContaining({ role: "assistant" }),
+      { role: "tool", tool_call_id: "a", content: JSON.stringify({ error: "This step failed." }) },
+      { role: "user", content: "Try again" },
+    ]);
+  });
+
+  it("ends a read's row when it fails unexpectedly, leaving nothing running", async () => {
+    const steps = model(asks(call("a", "get_dashboard", {})));
+    mockApi({ "POST /copilot/chat": steps.route });
+    const answer = globalThis.fetch;
+    // A reply that isn't JSON fails in the browser, not at the backend.
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url === "/api/dashboard" ? Promise.resolve(new Response("not json")) : answer(url, init),
+    );
+    const { conversation } = newConversation();
+
+    await conversation.ask("How are we doing?");
+
+    expect(shown(conversation).slice(1)).toEqual([
+      expect.objectContaining({ kind: "tool", status: "failed", message: "This step failed." }),
+      { kind: "problem", text: "The Copilot couldn't get an answer. Try again." },
+    ]);
   });
 
   it("says Accountable can't be reached when the connection is lost", async () => {

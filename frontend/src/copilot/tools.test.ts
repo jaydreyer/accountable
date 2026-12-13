@@ -247,7 +247,7 @@ describe("a change's card (J10)", () => {
 });
 
 describe("making a change (J12)", () => {
-  it("sends the route and body the app's own board sends for a move", async () => {
+  it("sends a move through the deal form's route, with the stage alone", async () => {
     const calls = mockApi({ "PATCH /deals/7": () => ({ body: { ...ACME_RENEWAL, stage: "negotiation" } }) });
     const { words } = await runChange(checkCall("move_deal", '{"deal_id": 7, "stage": "negotiation"}'), signal);
     expect(calls).toEqual([{ method: "PATCH", path: "/deals/7", body: { stage: "negotiation" } }]);

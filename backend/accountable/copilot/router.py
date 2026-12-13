@@ -89,12 +89,23 @@ def chat(body: Chat, name: auth.CurrentName, today: api.Today) -> dict[str, Any]
 
 def recent(messages: list[Any]) -> list[Any]:
     """The last 40 messages, starting at one of the person's, so a tool's result never
-    comes before the call it answers."""
-    kept = messages[-MAX_MESSAGES:]
-    first_question = next((index for index, message in enumerate(kept) if message.role == "user"), None)
-    if first_question is None:
+    comes before the call it answers. A question whose own steps pass 40 keeps the
+    question and its latest steps, so the model still knows what it's answering."""
+    questions = [index for index, message in enumerate(messages) if message.role == "user"]
+    if not questions:
         raise api.FieldError({"messages": "Ask a question first"})
-    return kept[first_question:]
+    cut = max(len(messages) - MAX_MESSAGES, 0)
+    first_kept_question = next((index for index in questions if index >= cut), None)
+    if first_kept_question is not None:
+        return messages[first_kept_question:]
+    return [messages[questions[-1]], *_latest_steps(messages[questions[-1] + 1 :], MAX_MESSAGES - 1)]
+
+
+def _latest_steps(steps: list[Any], most: int) -> list[Any]:
+    """The last steps that fit, starting at one of the model's messages, so each result follows its call."""
+    kept = steps[-most:]
+    first_call = next((index for index, message in enumerate(kept) if message.role == "assistant"), len(kept))
+    return kept[first_call:]
 
 
 def _for_the_model(message: PersonMessage | ModelMessage | ToolResult) -> dict[str, Any]:

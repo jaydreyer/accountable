@@ -21,9 +21,10 @@ export function CopilotPanel({ state, ready, conversation, onClose }: Props) {
   const box = useRef<HTMLTextAreaElement>(null);
   const panel = useRef<HTMLElement>(null);
 
+  // The box can't take focus while disabled, so it takes it once the backend says a key is set.
   useEffect(() => {
-    box.current?.focus();
-  }, []);
+    if (ready) box.current?.focus();
+  }, [ready]);
 
   // Escape closes the panel while focus is in it, and leaves the page's own Escape alone otherwise.
   useEffect(() => {
