@@ -812,7 +812,42 @@ Built from `docs/changes/copilot/plan.md`, J1 to J25 in `docs/specs/copilot.md`.
 - **Settled while building**, and written into the specs: moving a deal is its own tool, `move_deal`, and editing a deal never changes its stage. Editing an activity names the deal or contact it's on, so the card can show its old values. Tool results reach the model inside `<records>` markers. The end-to-end stand-in for OpenRouter is `e2e/fake-openrouter.ts`, run by a worker fixture. The test commands point every backend at a port where nothing answers, and `npm run dev` reads `.env` for the Copilot only when that port isn't set.
 - **Tests:** `backend/tests/test_copilot.py` (142), `frontend/src/copilot/` (66, across three files), `e2e/copilot.spec.ts` (7), and new cases in `test_layout.py`, `layout.test.ts` and the scripts' tests. `quality.spec.ts` and `menu.spec.ts` count one more Tab stop for the button.
 - **Found while testing:** Chrome's `scrollIntoView` now returns a promise, so an effect that returned it broke the panel on close. The panel's effects now return nothing.
-- **Fixed after review:** a question whose own steps passed 40 messages lost the question, and the backend refused it, so the trim now keeps the question and its latest steps (J25). Stop during a confirmed change now reads everything again and says the change may have been made, to the person and the model (J3). A step that fails in the browser now answers the calls the model left open, so the next question isn't refused, and ends any row still running (J21). One message of the model's asking for more tools than fit in 40 leaves the question alone (J25). The box now takes focus once the backend says the Copilot is ready, not only on open. New tests cover each, and sign-out dropping a late reply. The security, frontend and J12 text was corrected to match the code.
+
+## Copilot: review
+
+The reviewer subagent reviewed the branch, leaving out style. `git diff main...copilot` failed with "multiple merge bases", so it reviewed the 57 files from `f04c0af`, the last merge from main. It left the two React test files, eleven spec diffs and most of `shared/copilot-tools.json` unread, and a second pass read them. Between them they found nine Important problems:
+
+- **Bugs:** a question whose own steps passed 40 messages lost the question, and the backend refused it. Stop during a confirmed change skipped the read that follows it. A step failing in the browser left the model's calls unanswered, so every later request was refused. The panel's box never took focus if the status read was slow.
+- **Tests:** none tried sign-out dropping a late reply, though `testing.md` said one did, and the Stop test could pass whether or not the late reply was dropped.
+- **Spec:** `security.md` said no tool touches settings, quotes, invoices or bills, though nine read them. J12 and a test name said a move used the board's route. `frontend.md` named `SignedIn` as holding the conversation.
+
+All nine were fixed, and the tests for each fix failed with it taken out of a copy of the file, put back after. The trim now keeps the question and its latest steps (J25). Stop during a confirmed change reads everything again and says the change may have been made (J3). A failed step answers the calls left open (J21). The box takes focus once the backend says the Copilot is ready. A second review of the fixes found nothing Important, and its five nits were fixed too. The model is now told a stopped change may have been made, a failed step ends any row still running, the running change is kept per run, one message asking for more tools than fit in 40 leaves the question alone (J25), and the trim test checks for exactly 36 messages.
+
+Open, for later, from the first review:
+
+1. **Lockfile churn:** `package-lock.json` lost its `"libc"` entries on 18 optional packages, probably from another npm version, with no dependency changed.
+2. **`</records>` is defused only in its exact form,** so `</RECORDS>` or `</records >` pass through. The confirmation card still guards every change.
+3. **`render.yaml` sets `OPENROUTER_MODEL` with a `value`,** so a Blueprint sync may put back `openrouter/free` over a model chosen in Render's settings (unconfirmed).
+4. **A failed `GET /copilot` is silent:** the panel shows neither the welcome text nor an error.
+5. **Activities more than 500 entries back** on a record's timeline can't be edited through the Copilot.
+
+Smaller points from the second pass are open too. Two test names claim more than they check ("offers three examples", the Confirm and Cancel card). The Lost-move test's contact mock can't make it fail. `tools.test.ts` repeats the no-delete check in `test_copilot.py`. And `backend.md` puts the Copilot's route rows among Bills'.
+
+`npm run check` passes: 6,438 tests in 3m 06s.
+
+## Copilot: harness improved
+
+`docs/IMPROVE.md` was followed after the review fixes. The first review's nits are still open, above. This run used the reviews, the owner's messages, the Stop hook's results, the failed tool calls and the agents' shell commands, from the branch's four sessions, including this one, where the reviews and fixes ran, and the ui-check subagent. It searched the reviews and independent reviews of earlier changes for the same mistakes. The owner corrected nothing. They said "Leave the commits to me" in the build and in this session, and no agent committed. The Stop hook failed once, on a ruff rule (UP041) that the build then fixed. The ui-check session ran the app on a temporary database, stopped it by its task, and checked its ports. No agent touched `data/accountable.db`, and git was used only to read. The uv hook stopped a bare `python3` twice, with no harm done. The `.env` hook stopped six commands in the design and build. This run couldn't see what they were, because Claude Code stopped a search for them too.
+
+It also looked at the harness files on the branches not merged in. `main`, `mvp`, `my-version` and the `week2day*` branches hold older copies of what this branch has, so the merge needs nothing kept from them.
+
+Three mistakes had happened more than once:
+
+- **The wrong baseline:** the local `main` doesn't hold the work merged since, so `--merge-base main` fails with "multiple merge bases" here, and `main...HEAD` showed the ui-check session 493 files. The first review had to find the base itself. On `dark-mode`, the plan's baseline of `main` had no app at all, which was in Seen once. `AGENTS.md` now says a change starts at the commit before the one that added its `intent.md`, and how to find it. `reviewer.md` uses that commit, and its hook allows each command, tried against it. `testing.md` says so.
+- **Something done while a request is on its way:** on `company-settings`, typing during a save was lost. On `quotes`, a teammate's send and the first save threw away what was typed. On `invoices`, a new day and typing during a save lost work. Here, Stop during a confirmed change skipped the read that followed it, and nothing tested sign-out dropping a late reply. Most of these were found by the independent reviews, after the build and review had passed them. `AGENTS.md` now says to decide what happens if the person acts before the reply comes, and to test each case with the reply held. REVIEW.md's Bugs pass now asks it of every request the change sends.
+- **A test that passes whether or not the code works:** on `company-settings`, the prefix tests would still pass with the lock taken out. On `products`, the name check's tests didn't overlap two requests. On `bills`, the chart tests passed because their values were large. Here, the Stop and focus tests checked before the thing could have happened, and test names claimed the board's route and three examples. `AGENTS.md` now says to see a new test of something that mustn't happen, of timing or of a request on its way fail once, and its wait rule covers unit tests too. REVIEW.md's spec pass now asks what break would make each new test fail, and checks every test `testing.md` names.
+
+Four mistakes seen once are now in `docs/IMPROVE.md`: a test the spec named that didn't exist, the conversation never seen by ui-check, which can't type, the lockfile changed by another npm, and focus on a box that starts disabled. "dark-mode, wrong baseline" is out of it, because it's a rule now. `docs/IMPROVE.md` now compares other branches with `HEAD`, not `main`, takes the mistakes of a review run in this same session from the conversation, says what to do when a search of the `.env` commands is stopped, and checks that the review read the change and no more.
 
 ## Running Accountable
 

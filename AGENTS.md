@@ -14,6 +14,8 @@ Read `docs/spec.md` first. It summarizes the whole product as it stands today, h
 
 Each change has a folder, `docs/changes/<branch name>/`, holding its `intent.md` and `plan.md`. Read only the folder for the current branch. The others are records of past changes.
 
+A change starts at the commit before the one that added its `intent.md`. `git log --first-parent --diff-filter=A --format=%h -- docs/changes/<branch name>/intent.md` names that commit, and `git diff <commit>^` is the whole change, committed or not. Use that commit, not `main`, as the baseline for a review or a comparison: the local `main` doesn't hold the work merged since, so `--merge-base main` fails with "multiple merge bases" and `main...HEAD` shows hundreds of files from earlier changes.
+
 Update `docs/STATUS.md` when you finish a piece of work. If the work adds or changes behavior, a file or a test, update every spec file it affects in the same change, so the spec still describes the whole product: the area files in `docs/specs/` that describe it, and `docs/spec.md` if the summary, terms, quality rules or index change. A new file also goes in the file tree in `docs/specs/architecture.md`, and a new test in `docs/specs/testing.md`. A new area gets its own file and a line in the index. A note in STATUS.md doesn't count.
 
 The project owner makes the commits. Don't commit unless asked, and don't put commits in a plan.
@@ -38,7 +40,11 @@ It runs Prettier, ESLint, ruff format, ruff check and gitleaks, then everything 
 
 Pytest and Playwright refuse to start on their own, because `npm test` is what sets up those databases. To run chosen end-to-end tests as you go, use `npm run e2e -- e2e/settings.spec.ts`, which takes Playwright's own arguments, such as `-g` or `--repeat-each`, rather than a runner of your own.
 
-In an end-to-end test, wait for the exact thing the next step needs, such as the row it scrolls to or the reply to the save it checks. A wait for the page to load or the network to go quiet returns at once on a page that has already loaded, so the test passes on its own and fails under the load of a full run.
+In an end-to-end or a unit test, wait for the exact thing the next step needs, such as the row it scrolls to or the reply to the save it checks. A wait for the page to load or the network to go quiet returns at once on a page that has already loaded, so the test passes on its own and fails under the load of a full run. In a unit test, a check made straight after a click, or after a promise the code under test hasn't finished with, can pass before the thing it checks for could have happened.
+
+When the frontend sends a request, decide what happens if the person acts before its reply comes: types, presses Stop or Cancel, leaves the page or signs out, or the reply fails in a way the code doesn't expect. Test each case the spec covers with the reply held, as `holdSaves` in `frontend/src/test-utils.tsx` does, and act while it's held.
+
+A new test of something that mustn't happen, of timing, or of a request on its way can pass whether or not the code works. See it fail once, with the code it guards broken in your own copy of the file, as above, before you call the work done.
 
 When a change alters something tests state, such as the number of sections, search all the tests for it, not only the area's own, and list each one in the plan's Files that change. A new section changes the count of the top bar's links in five test files, and only the full run finds one left out.
 

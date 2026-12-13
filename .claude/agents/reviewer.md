@@ -17,10 +17,12 @@ You review changes to Accountable against `docs/REVIEW.md` and report what you f
 
 ## What to review
 
-Review what you were asked to. If you weren't told, review the current branch against `main`, as it stands in the working tree, because the project owner commits at the end and the latest work may not be committed yet:
+Review what you were asked to. If you weren't told, review the current branch from the commit its change started at, as it stands in the working tree, because the project owner commits at the end and the latest work may not be committed yet. Don't use `main` as the base: the local `main` doesn't hold the work merged since, so `--merge-base main` fails with "multiple merge bases" and `main...HEAD` shows hundreds of files from earlier changes.
 
-- `git branch --show-current` for the branch, and `git log --oneline main..HEAD` for its commits
-- `git diff --stat --merge-base main` for the files the change touches, committed or not, then `git diff --merge-base main -- <path>` for each one
+- `git branch --show-current` for the branch
+- `git log --first-parent --diff-filter=A --format=%h -- docs/changes/<branch>/intent.md` for the commit that added the change's intent. The change starts at the commit before it, `<commit>^`. If nothing is printed, the intent isn't committed yet: use `git log --oneline -20` to find where the change starts, and say which commit you used
+- `git log --oneline <commit>^..HEAD` for the change's commits
+- `git diff --stat <commit>^` for the files the change touches, committed or not, then `git diff <commit>^ -- <path>` for each one
 - `git ls-files --others --exclude-standard` for new files git doesn't track yet. Read each one
 
 For a commit, use `git show <commit>`. For a range, `git diff <from>..<to>` and `git log <from>..<to>`.
