@@ -6,15 +6,15 @@ The look is set by [Visual design](specs/visual-design.md#visual-design) and the
 
 ## Problem
 
-A small business keeps track of its customers and sales in spreadsheets, inboxes and people's heads. Nobody can see at a glance which companies we deal with, who our contacts are, what's in the sales pipeline, what happened last with a customer or what needs doing next. Prices live in people's heads and old emails too, so the same thing gets quoted at different prices. What's agreed with a customer is in emails and spreadsheets, so nothing ties a quote to its deal, and nobody can see what was offered or whether the customer accepted. Once a deal is won, billing happens somewhere else, so nobody can see what customers owe, which invoices are overdue or who has paid. And nobody can see what the business owes in turn: which supplier bills are unpaid, when they're due, or what the business spends each month.
+A small business keeps track of its customers and sales in spreadsheets, inboxes and people's heads. Nobody can see at a glance which companies we deal with, who our contacts are, what's in the sales pipeline, what happened last with a customer or what needs doing next. Prices live in people's heads and old emails too, so the same thing gets quoted at different prices. What's agreed with a customer is in emails and spreadsheets, so nothing ties a quote to its deal, and nobody can see what was offered or whether the customer accepted. Once a deal is won, billing happens somewhere else, so nobody can see what customers owe, which invoices are overdue or who has paid. And nobody can see what the business owes in turn: which supplier bills are unpaid, when they're due, or what the business spends each month. Once all of this is in one place, finding an answer or making a small change can still mean clicking through several pages, when people would rather ask in plain English and have it done.
 
 ## What Accountable is
 
-Accountable is a business management system: a sales CRM that will grow into a full Business OS, including ERP. Today it's a complete sales CRM for a small team, shared on the web: a private Salesforce that does the everyday CRM essentials really well. Beyond the CRM, it holds the business's price list and the quotes made from it, each on its deal, which a customer's yes turns into a won deal. It bills customers for won deals: invoices made from the price list, the payments against them, and what's still owed. And it keeps the bills the business receives from suppliers, with what it owes and what it spends. It should feel sharp, modern and professional, and be a pleasure to use.
+Accountable is a business management system: a sales CRM that will grow into a full Business OS, including ERP. Today it's a complete sales CRM for a small team, shared on the web: a private Salesforce that does the everyday CRM essentials really well. Beyond the CRM, it holds the business's price list and the quotes made from it, each on its deal, which a customer's yes turns into a won deal. It bills customers for won deals: invoices made from the price list, the payments against them, and what's still owed. And it keeps the bills the business receives from suppliers, with what it owes and what it spends. A Copilot beside every page answers questions and makes everyday CRM changes asked in plain English, using the app's own API as the signed-in person, and asks before it changes anything. It should feel sharp, modern and professional, and be a pleasure to use.
 
-**Who uses it:** a small sales team, sharing one Accountable every day with their own real data. Each person signs in with their own email and password, everyone works on the same records, and each record shows who added it. They start from the sample data to look around, then clear it and type in their own records. No other systems are involved yet.
+**Who uses it:** a small sales team, sharing one Accountable every day with their own real data. Each person signs in with their own email and password, everyone works on the same records, and each record shows who added it. They start from the sample data to look around, then clear it and type in their own records. No other systems are involved yet, apart from OpenRouter, which supplies the Copilot's model once the team adds a key.
 
-**Two ways to run it:** the **shared app** is the team's, on Render, with its data in Postgres on Supabase. The **local copy** runs on one computer with `npm run dev`, with the sample data and made-up teammates to sign in as, and needs neither Supabase nor the internet. It's where the app is built and tried out, and nothing done in it reaches the team's data. [running.md](specs/running.md) has both.
+**Two ways to run it:** the **shared app** is the team's, on Render, with its data in Postgres on Supabase. The **local copy** runs on one computer with `npm run dev`, with the sample data and made-up teammates to sign in as, and needs neither Supabase nor the internet, apart from the Copilot, which needs the internet to reach OpenRouter. It's where the app is built and tried out, and nothing done in it reaches the team's data. [running.md](specs/running.md) has both.
 
 **Nine sections:**
 
@@ -30,7 +30,7 @@ Accountable is a business management system: a sales CRM that will grow into a f
 | Invoices | What customers have been billed for won deals, what they've paid and what they still owe |
 | Bills | The bills the business receives from suppliers: what's unpaid, what's overdue and what's been paid |
 
-Around them, a search box in the top bar finds any organization, contact, deal or active product, and a menu under your initials holds the theme, Company settings and Sign out. Below the dashboard's own part, a Money section shows what customers owe, how late it is, and the payments received each month, then what the business owes its suppliers, what's overdue, the bills due in the next 30 days, and spending by category.
+Around them, a Copilot button in the top bar opens the Copilot panel beside the page, a search box finds any organization, contact, deal or active product, and a menu under your initials holds the theme, Company settings and Sign out. Below the dashboard's own part, a Money section shows what customers owe, how late it is, and the payments received each month, then what the business owes its suppliers, what's overdue, the bills due in the next 30 days, and spending by category.
 
 **Nine kinds of record:**
 
@@ -68,7 +68,7 @@ Around them, a search box in the top bar finds any organization, contact, deal o
 - Attaching a scan of a bill
 - Accounting entries, such as a ledger or a chart of accounts
 - Personal settings. The theme belongs to the browser (L2), and the company settings to the team.
-- AI features
+- AI features beyond the Copilot. The Copilot can't delete anything, change the company settings or people, or add or change quotes, invoices, payments or bills. It keeps no conversation past a reload, and takes no voice or files.
 - Email, calendar or phone integrations
 - Currencies other than US dollars, or more than one tax rate on what the business sells. A bill's tax is entered as the supplier charged it.
 - Products on deals. Quotes and invoices have them, as lines.
@@ -141,6 +141,10 @@ Around them, a search box in the top bar finds any organization, contact, deal o
 | What we owe | The total of every unpaid bill, tax included |
 | Bill category | One of Software, Contractors, Travel, Office, Marketing and Other, set on each bill |
 | Spending | The bills' totals, tax included, by the month of their bill date, paid or not |
+| Copilot | The panel that answers questions and makes everyday CRM changes asked in plain English, with a model from OpenRouter |
+| Tool | One thing the Copilot can do, a read or a change, each one a call to one of Accountable's own routes, listed in `shared/copilot-tools.json` |
+| Change card | The card the Copilot shows before a change, saying what will change, with Confirm and Cancel. Nothing changes until Confirm |
+| OpenRouter key | `OPENROUTER_API_KEY`, in `.env` or Render's settings. Without it, the Copilot isn't set up. Not to be confused with the company settings |
 
 | Stage | Usual probability |
 |---|---|
@@ -153,7 +157,7 @@ Around them, a search box in the top bar finds any organization, contact, deal o
 
 ## Quality
 
-- **Q1.** At 1,000 contacts, 500 deals, 5,000 activities, 500 products, 1,000 quotes with 5,000 lines between them, 1,000 invoices with 3,000 lines and 1,500 payments, and 1,000 bills, in the local copy: the dashboard's data, and each part of the Money section's, arrive in under 200ms, a table opens in under a second, an invoice's PDF downloads in under a second, a table's search keystroke updates within 100ms, the top bar's search shows its results within 300ms of the last keystroke, and dragging a card stays smooth, meaning no task longer than about 250ms, which leaves room for cards to slide apart during a drag. A quote with 100 lines updates its preview within 100ms of a keystroke, and its PDF downloads in under a second. The shared app on Render's free plan is slower, and isn't held to these figures ([deploy.md](specs/deploy.md#free-plan-limits)).
+- **Q1.** At 1,000 contacts, 500 deals, 5,000 activities, 500 products, 1,000 quotes with 5,000 lines between them, 1,000 invoices with 3,000 lines and 1,500 payments, and 1,000 bills, in the local copy: the dashboard's data, and each part of the Money section's, arrive in under 200ms, a table opens in under a second, an invoice's PDF downloads in under a second, a table's search keystroke updates within 100ms, the top bar's search shows its results within 300ms of the last keystroke, and dragging a card stays smooth, meaning no task longer than about 250ms, which leaves room for cards to slide apart during a drag. A quote with 100 lines updates its preview within 100ms of a keystroke, and its PDF downloads in under a second. The shared app on Render's free plan is slower, and isn't held to these figures ([deploy.md](specs/deploy.md#free-plan-limits)). Nor are the Copilot's answers, which wait on OpenRouter's model, though its tools are the same routes as the app's and keep their speed.
 - **Q2.** No errors in the browser's console, on any screen, at any time.
 - **Q3.** All controls can be reached by keyboard, with a visible focus ring. Animations respect the system's reduced motion setting.
 - **Q4.** Chrome is the one supported and tested browser. Safari and Firefox may work, but nobody has checked.
@@ -166,7 +170,7 @@ Each area of the product has a file in `docs/specs/` with its requirements and, 
 
 | File | What it covers | Requirements |
 |---|---|---|
-| [shell.md](specs/shell.md) | The top bar, addresses, missing pages, the connection message, failed reads, the menu, the theme, and the shell's screen | N1 to N7, L1 to L5 |
+| [shell.md](specs/shell.md) | The top bar, with the Copilot button, addresses, missing pages, the connection message, failed reads, the menu, the theme, and the shell's screen | N1 to N7, L1 to L5 |
 | [sign-in.md](specs/sign-in.md) | Signing in and out, names and initials, who added and changed each record, the local copy's made-up teammates, and the sign-in screen | U1 to U16 |
 | [search.md](specs/search.md) | The top bar's search, and its screen | K1 to K8 |
 | [records.md](specs/records.md) | Organizations, contacts and deals: the tables, adding and editing, deleting, held records, the record pages and the panels other areas add to them, and their screens | T1 to T10, F1 to F12, D1 to D4, R1 to R7 |
@@ -176,6 +180,7 @@ Each area of the product has a file in `docs/specs/` with its requirements and, 
 | [quotes.md](specs/quotes.md) | Quotes: statuses, lines, amounts and tax, Prepared for, sending, accepting and declining, copying, the PDF, the Quotes section, the panels on deals and organizations, and their screens, the quote document included | Q5 to Q37 |
 | [invoices.md](specs/invoices.md) | Invoices and payments: drafts, issuing, voiding, payments, the invoice page, the panels on deals and organizations, the Invoices table, the PDF, the three designs, invoices' row of the dashboard's Money section, and their screens | V1 to V31 |
 | [bills.md](specs/bills.md) | Bills from suppliers: amounts in cents, unique bill numbers, due dates, categories, paid, unpaid and overdue, the table, the form, the bill page, an organization's bills, bills' row of the dashboard's Money section, and their screens | E1 to E24 |
+| [copilot.md](specs/copilot.md) | The Copilot: asking, what it can and can't do, confirming a change, untrusted text, the model and its key, when it can't answer, how it works, and the panel's screen | J1 to J25 |
 | [dashboard.md](specs/dashboard.md) | The dashboard's figures, charts and lists, the sections other areas add below them, and its screen | H1 to H10 |
 | [running.md](specs/running.md) | The local copy and the shared app, sample data, keeping data, and the commands and first run | M1 to M7, C1 to C11 |
 | [settings.md](specs/settings.md) | The company settings: the page, each field's rules, how invoices look, saving, who last changed them, the sample company and the defaults, the numbers and sums quotes and invoices share, and the page's screen | B1 to B22 |
@@ -189,5 +194,5 @@ Each area of the product has a file in `docs/specs/` with its requirements and, 
 | [architecture.md](specs/architecture.md) | How the parts connect in each copy, every file and folder, the layout rules and the libraries |
 | [backend.md](specs/backend.md) | The data model, including users and who added each record, the backend rules and the API |
 | [frontend.md](specs/frontend.md) | Server data, signing in, today's date, instant updates, board figures, dragging, dialogs inside dialogs, search, bills and the theme |
-| [security.md](specs/security.md) | Signing in and the token check, keys and settings, row-level security, and which addresses can reach the app |
+| [security.md](specs/security.md) | Signing in and the token check, keys and settings, row-level security, which addresses can reach the app, and what keeps the Copilot to the signed-in person's own reach |
 | [testing.md](specs/testing.md) | The type checks, tests, code checks, hooks, subagents and CI, and which tests cover which requirements |

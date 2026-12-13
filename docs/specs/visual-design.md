@@ -14,9 +14,9 @@ Dark mode keeps the brand skill's page and Sea Mist ink, but not its black panel
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| Page | `#F0F4F5` | `#04232E` | Page background, row hover, inputs including the search box, secondary buttons, percentage pills, the highlighted menu item and search result |
+| Page | `#F0F4F5` | `#04232E` | Page background, row hover, inputs including the search box and the Copilot's box, the Copilot button, the person's messages in the Copilot, secondary buttons, percentage pills, the highlighted menu item and search result |
 | Panel | `#FFFFFF` | `#0B3240` | Panels, cards, the top bar, the sign-in panel, the revenue figure's backing |
-| Raised | `#FFFFFF` | `#12404F` | Dialogs, the menu, search results, picker lists, chart tooltips and messages, which float over the rest |
+| Raised | `#FFFFFF` | `#12404F` | Dialogs, the menu, search results, picker lists, chart tooltips, messages and the Copilot panel, which float over the rest |
 | Ink | `#073B4C` Midnight | `#CDD8DB` Sea Mist | Body text and headings, the revenue line, the deals-won bars, the Won fill |
 | Ink on Won | `#CDD8DB` Sea Mist | `#073B4C` Midnight | Text on the Won fill |
 | Midnight | `#073B4C` | `#073B4C` | Text on Sea Green, Marigold and Coral, including on the revenue chart's fill |
@@ -41,7 +41,7 @@ Dark mode keeps the brand skill's page and Sea Mist ink, but not its black panel
 | Paper muted ink | `#4A6B76` | `#4A6B76` | Secondary text on the quote document |
 | Paper band | `#F0F4F5` | `#F0F4F5` | The band behind the lines' column headings, and the Draft chip, on the quote document |
 | Veil | Midnight at 40% | Black at 50% | Behind dialogs |
-| Shadow | Midnight, 18% to 24% | Black, 40% to 50% | Dialogs, the menu, search results, picker lists, chart tooltips, messages, the dragged card |
+| Shadow | Midnight, 18% to 24% | Black, 40% to 50% | Dialogs, the menu, search results, picker lists, chart tooltips, messages, the Copilot panel, the dragged card |
 
 Small text meets 4.5:1 in both modes, and anything that isn't text, such as the focus ring, meets 3:1:
 
@@ -163,7 +163,7 @@ Numbers are always in JetBrains Mono, so columns of figures line up. The quote d
 
 ### Motion
 
-The revenue line and its fill draw in once on load. Cards slide apart while one is dragged, and settle into place when dropped. Dialogs fade in quickly. Nothing else moves, and all of it stops under reduced motion. Switching between light and dark mode is instant, with no fade.
+The revenue line and its fill draw in once on load. Cards slide apart while one is dragged, and settle into place when dropped. Dialogs fade in quickly. A Copilot tool row's small spinner turns while the tool runs, and under reduced motion it shows still. Nothing else moves, and all of it stops under reduced motion. Switching between light and dark mode is instant, with no fade.
 
 ### Words
 
@@ -207,6 +207,13 @@ Plain business English, short labels, no exclamation marks.
 | Mark paid dialog | Mark bill INV-0042 paid. |
 | An organization's bills | $4,200.00 unpaid, $1,100.00 of it overdue. No bills from this organization. |
 | Money section | Money. Owed to us. Overdue. How late. Not yet due. 1 to 30 days. 31 to 60 days. 61 to 90 days. Over 90 days. Payments received in November. Nothing owed. No payments in the last 12 months. Bills to pay. What we owe. 9 unpaid bills. Due in the next 30 days. Spending by category. |
+| Copilot | Copilot. New conversation. Ask the Copilot. Send. Stop. Confirm. Cancel. Confirmed. Cancelled. Answers come from an OpenRouter model and can be wrong. |
+| Copilot, empty | Ask about your deals, contacts and money, or ask for a change. Changes wait for you to confirm. Which deals close this month? What follow-ups are overdue? What do customers owe us? |
+| Copilot tool rows | Listed open deals: 36. Read Harbor & Pine. Moved Acme renewal to Negotiation. Couldn't read deals. |
+| Copilot card | Move Acme renewal from Proposal to Negotiation. Close date set to today. Sam Carter becomes a customer. |
+| Copilot can't | I can't delete records. You can delete Harbor & Pine from its page. That took too many steps. Try asking in smaller parts. |
+| Copilot not set up | The Copilot isn't set up. Add an OpenRouter key to turn it on. |
+| Copilot failed | OpenRouter's limit for this key has been reached. Try again in a minute, or tomorrow if today's free requests are used up. OpenRouter refused the key. Check OPENROUTER_API_KEY. The model can't be used. Check OPENROUTER_MODEL. Can't reach OpenRouter. Check the internet connection. The Copilot couldn't get an answer. Try again. |
 | Empty funnel | Deals will show here once you've added some. |
 | Empty Money charts | No bills due in the next 30 days. Spending will show here once you've added bills. |
 | Empty follow-ups | No follow-ups due. |

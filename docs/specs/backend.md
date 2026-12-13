@@ -297,6 +297,8 @@ The PDF is made when it's asked for, with ReportLab, from the same layout the pr
 
 Saving a logo decodes it from base64, reads it with Pillow, which comes with ReportLab, and keeps it only if Pillow finds a PNG or a JPEG within the limits in B21. A file Pillow can't read, or reads as anything else, gets B21's message.
 
+The Copilot's chat route checks the conversation it's sent against J25, then sends OpenRouter the instructions from J18, the tools from `shared/copilot-tools.json`, the conversation and the model from `OPENROUTER_MODEL`, with the key in its header, waiting at most 60 seconds. It runs on a worker thread, as the token check's fetch of keys does, so a slow answer holds up no other request, and it takes no write lock, because it writes nothing. It turns OpenRouter's errors into J20's messages, and passes on nothing else from them. Today's date in its instructions is the backend's today, from `TZ`. The OpenRouter address is `https://openrouter.ai/api/v1` unless `OPENROUTER_BASE_URL` says otherwise, which only the tests set, to their stand-in.
+
 Reset and empty delete rows inside a transaction and leave the file and tables in place. This is why they're safe while the app is running, and why an emptied database isn't treated as new. Reset also writes the sample company's settings over the settings row, with its design, accent color and logo, and empty leaves the row and the logo alone (C4). Seed's sample quotes and issued invoices take their numbers through `take_number`, in the order they were made and issued, so the next new quote or invoice carries on after them.
 
 ## API
@@ -355,6 +357,8 @@ All routes are under `/api` and use JSON. Every route needs a valid token in the
 | `GET /bills/{id}` | One bill, with its supplier's id and name and its `total_cents` |
 | `PATCH /bills/{id}` | Edit the fields sent. `paid_on` set to a date marks the bill paid, and set to null marks it unpaid (E9 to E11) |
 | `DELETE /bills/{id}` | Delete (E17) |
+| `GET /copilot` | Whether the Copilot is set up, `{"ready": true}`, and the model's name. Never the key (J19) |
+| `POST /copilot/chat` | Body: `messages`, the conversation so far. Returns the model's next message: its text, or the tools it asks for, each with an id, a name from `shared/copilot-tools.json` and its arguments (J22). A 503 with J19's words without a key, and a 502 with J20's words when OpenRouter fails. Reads and writes no records |
 | `GET /bills/dashboard` | Bills' row of the Money section, in one reply: the backend's `today`, so the page can tell when the day has passed it, what we owe and what's overdue, each as a total and a count, the unpaid bills due from today to 30 days on, in due date order, and each of the last 12 months' spending by category, oldest first (E20 to E23). Its sums are strings of digits (Prices, above); each due bill's total is a number |
 
 The local copy also has these two, which need no token and which the shared app doesn't have (U16):

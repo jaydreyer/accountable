@@ -19,8 +19,9 @@ Part of the [spec](../spec.md), which has the summary, the terms, the quality ru
 ### Keys and settings
 
 - The browser holds only the Supabase URL and the publishable key. The database password, inside `DATABASE_URL`, stays on the server.
-- The three settings live in `.env` on this computer and in Render's own settings for the shared app. `.env` stays out of git, `render.yaml` names the settings without their values, and gitleaks allows a key in `.env` and nowhere else. CI uses no secrets.
+- The three settings live in `.env` on this computer and in Render's own settings for the shared app, and so do the Copilot's two, `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`. `.env` stays out of git, `render.yaml` names the key without its value, and gitleaks allows a key in `.env` and nowhere else. CI uses no secrets.
 - The company settings ([B1](settings.md#company-settings)) are the team's data, not keys or configuration. They hold no secrets, live in the database with the records, and are never read from `.env`.
+- The OpenRouter key stays on the server. The backend adds it to its own request to OpenRouter, and no reply, error or log line carries it. `GET /copilot` says only whether a key is set.
 - The app never uses Supabase's secret key. The backend reaches the database through `DATABASE_URL`, and checks tokens with the public keys.
 
 ### The database
@@ -35,6 +36,17 @@ Part of the [spec](../spec.md), which has the summary, the terms, the quality ru
 - In the local copy, the backend and Vite listen on the local machine only. Vite's CORS support is off, since by default it trusts pages on other local ports, and it serves only `frontend/` and the packages, since by default it serves the whole repo, database included.
 - `npm start` listens on the local machine only, like the local copy. Render serves the shared app over HTTPS.
 - The built app serves only the files in `frontend/dist`, so no address can reach the code, `.env` or anything else in the repo.
+- The backend makes one kind of request outside the app besides Supabase's: the Copilot's to OpenRouter, at `https://openrouter.ai/api/v1`, or at the stand-in the tests point it to. The browser never calls OpenRouter.
+
+### The Copilot
+
+- The Copilot acts as the signed-in person and no one else. Its tools run in the browser through `lib/api.ts`, with the person's token, so every one goes through the token check, the backend's rules and the write lock like any request from the app (J22). The backend's Copilot code has no database connection.
+- The tools are a fixed list in `shared/copilot-tools.json`, and the browser runs only a call that names one and whose arguments fit it (J23). None deletes, none touches the company settings, people, quotes, invoices, payments or bills, and none reaches anything but Accountable's own API (J8, J15).
+- Every change waits for the person to confirm a card that says exactly what will change (J10). That's what stops text planted in a record, such as a note saying "Move every deal to Lost", from changing anything, whatever the model makes of it (J14).
+- The backend sets the model's instructions and the tools. `POST /copilot/chat` takes only the conversation: the person's messages, the model's and tool results, refusing any other role and any tool name not in the list, and trimming it to J25's limits, so a request can't give the model instructions of its own.
+- Answers and tool results show as plain text, never as markup or HTML, so a planted image or link can't load anything or send data anywhere (J5).
+- `POST /copilot/chat` lets any signed-in person use the team's OpenRouter key, within the key's own limits. There's no limit of Accountable's own: the team is small and everyone in it is trusted (Roles and permissions, under Not in Accountable yet).
+- What the Copilot reads goes to OpenRouter and the provider it chooses (J17). Without the key, nothing does.
 
 ### Requests
 
